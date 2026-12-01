@@ -41,7 +41,18 @@
 #define SET_info_offset 0x7B0000
 
 
-#define SAVER_FOLDER "/SAVER"
+//SD card layout (same as SimpleDE, so existing cards keep working)
+#define SYSTEM_FOLDER       "/SYSTEM"
+#define SAVER_FOLDER        "/SYSTEM/SAVER"
+#define PATCH_FOLDER        "/SYSTEM/PATCH"
+#define RTS_FOLDER          "/SYSTEM/RTS"
+#define CHEAT_FOLDER        "/SYSTEM/CHEAT"
+#define IMGS_FOLDER         "/SYSTEM/IMGS"
+#define PLUG_FOLDER         "/SYSTEM/PLUG"
+#define RECENT_FILE         "/SYSTEM/RECENT.TXT"
+#define BACKUP_FOLDER       "/BACKUP"
+#define BACKUP_SAVER_FOLDER "/BACKUP/SAVER"
+#define SAVE_BACKUP_COUNT   5
 
 #define  DMA_COPY_MODE 0X1
 #define  SET_PARAMETER_MODE  0x2

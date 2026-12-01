@@ -18,6 +18,8 @@ typedef struct FM_NOR_FILE_SECT{////save to nor
 	char gamename[0x10];
 } FM_NOR_FS;
 
+#define EMU_PLUGIN 4  //file type: launched through an emulator plugin on the SD card
+
 typedef struct FM_Folder_SECT{
 	char filename[100];	
 } FM_Folder_FS;

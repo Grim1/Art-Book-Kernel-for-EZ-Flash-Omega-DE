@@ -39,7 +39,8 @@ u32 FAT_table_buffer[FAT_table_size/4]EWRAM_BSS;
 u8 pReadCache [MAX_pReadCache_size]EWRAM_BSS;
 
 char p_recently_play[10][512]EWRAM_BSS;
-TCHAR currentpath[MAX_path_len];//
+TCHAR currentpath[MAX_path_len];
+TCHAR plugin[100];//emulator plugin on the SD card for the selected file
 TCHAR currentpath_temp[MAX_path_len];
 TCHAR current_filename[200];
 
@@ -787,7 +788,7 @@ u32  get_count(void)
 	u32 res;
 	u32 count=0;
 	char buf[512];	
-	res = f_open(&gfile,"/SAVER/Recently play.txt", FA_READ);	
+	res = f_open(&gfile,RECENT_FILE, FA_READ);	
 	if(res == FR_OK)//have a play file
 	{
 		f_lseek(&gfile, 0x0);
@@ -928,13 +929,14 @@ void Make_recently_play_file(TCHAR* path,TCHAR* gamefilename)
 	}
 	dmaCopy(buf,&(p_recently_play[0]), 512);	//write first one
 		
-	res = f_open(&gfile,"Recently play.txt", FA_WRITE | FA_OPEN_ALWAYS);
+	res = f_open(&gfile,RECENT_FILE, FA_WRITE | FA_OPEN_ALWAYS);
 	if(res == FR_OK)
 	{	
 		f_lseek(&gfile, 0x0000);
 		for(i=0;i<count+1;i++){			
 			res=f_printf(&gfile, "%s\n", p_recently_play[i]);
 		}
+		f_truncate(&gfile);//drop leftovers of a longer old list
 		f_close(&gfile);
 	}
 }
@@ -1436,6 +1438,97 @@ void ShowTime(u32 page_num ,u32 page_mode)
 	DrawHZText12(msgtime,0,120,3,gl_color_text,1);
 }
 //---------------------------------------------------------------
+//---------------------------------------------------------------------------------
+//PogoShell argument passing (from SimpleDE / PogoShell, by Kuwanger and Sasq).
+//Plugins find their ROM through a small fake PogoShell file table placed after
+//the ROM, and through argc/argv at the top of EWRAM.
+static void pogo_copy_name(char *dst, const TCHAR *name)
+{
+	u32 len = strlen(name);
+	if(len <= 31){
+		strcpy(dst, name);
+		return;
+	}
+	const TCHAR *ext = strrchr(name, '.');
+	u32 extlen = ext ? strlen(ext) : 0;
+	if(!ext || extlen > 31){
+		memcpy(dst, ext ? ext : name, 31);
+	}
+	else{
+		memcpy(dst, name, 31-extlen);
+		memcpy(dst+31-extlen, ext, extlen);
+	}
+	dst[31] = 0;
+}
+void IWRAM_CODE make_pogoshell_arguments(const TCHAR *cmdname, const TCHAR *filename, u32 cmdsize, u32 filesize, u32 Address, u32 offset)
+{
+	u32 *p;
+	char *ptr, *cmdptr, *fileptr;
+	u32 addr = 0x08000000 + cmdsize;
+
+	p = (u32 *)(POGO_ARGS_ADDR + 8);
+	p[0] = 0xFAB0BABE; //magic value in EWRAM
+	ptr = (char *)&p[2];
+	*ptr++ = '/';
+	cmdptr = ptr;
+	pogo_copy_name(ptr, cmdname);
+	ptr += strlen(ptr)+1;
+	*ptr++ = '/';
+	fileptr = ptr;
+	pogo_copy_name(ptr, filename);
+	ptr += strlen(ptr)+1;
+	*ptr++ = '\0';
+	p[1] = 2;          //argc
+	p[-1] = addr;      //address of the ROM
+	p[-2] = filesize;
+
+	//fake PogoShell file table, 32KB aligned, in ROM address space
+	offset = offset + 0x08000000 + 8;
+	p = (u32*)pReadCache;
+	*p++ = 0xFAB0BABE;
+	*p++ = (2*(32+4+4)) | 0x80000000;
+	memset(p, 0, 32);
+	strncpy((char*)p, cmdptr, 31);
+	p += 32/4;
+	*p++ = cmdsize;
+	*p++ = 0x08000000 - offset;
+	memset(p, 0, 32);
+	strncpy((char*)p, fileptr, 31);
+	p += 32/4;
+	*p++ = filesize;
+	*p++ = addr - offset;
+	dmaCopy((void*)pReadCache, PSRAMBase_S98 + Address, 0x58);
+}
+//---------------------------------------------------------------------------------
+//Copy the emulator plugin named in plugin[] to the start of PSRAM.
+//Returns 0 and the word-aligned address where the ROM goes, or 1 on error.
+u32 IWRAM_CODE Load_plugin2PSRAM(u32 *rom_start_address)
+{
+	UINT ret;
+	u32 size, blocknum, Address;
+	vu16 page;
+	if(f_open(&gfile, plugin, FA_READ) != FR_OK) return 1;
+	size = f_size(&gfile);
+	if(size > 0x800000){ f_close(&gfile); return 1; }
+	for(blocknum=0; blocknum<size; blocknum+=0x20000)
+	{
+		f_read(&gfile, pReadCache, 0x20000, &ret);
+		Address = blocknum;
+		page = 0;
+		while(Address>=0x800000)
+		{
+			Address-=0x800000;
+			page+=0x1000;
+		}
+		SetPSRampage(page);
+		dmaCopy((void*)pReadCache, PSRAMBase_S98 + Address, 0x20000);
+	}
+	f_close(&gfile);
+	SetPSRampage(0);
+	*rom_start_address = (size+3) & ~3;
+	return 0;
+}
+//---------------------------------------------------------------------------------
 u32 IWRAM_CODE LoadEMU2PSRAM(TCHAR *filename,u32 is_EMU)
 {
 	UINT  ret;
@@ -1461,6 +1554,10 @@ u32 IWRAM_CODE LoadEMU2PSRAM(TCHAR *filename,u32 is_EMU)
 			dmaCopy((void*)pocketnes_gba,pReadCache, pocketnes_gba_size);
 			dmaCopy((void*)pReadCache,PSRAMBase_S98, pocketnes_gba_size);
 			rom_start_address = pocketnes_gba_size+0x30;
+			break;
+		case EMU_PLUGIN:
+			res = Load_plugin2PSRAM(&rom_start_address);
+			if(res) return res;
 			break;
 		default:
 			break;	
@@ -1511,6 +1608,21 @@ u32 IWRAM_CODE LoadEMU2PSRAM(TCHAR *filename,u32 is_EMU)
 			page = 0;
 		}
 		f_close(&gfile);
+		if(is_EMU == EMU_PLUGIN)
+		{
+			//argument table goes on the next 32KB boundary after the ROM
+			u32 tableaddr = (rom_start_address + filesize + 0x7fff) & ~0x7fff;
+			Address = tableaddr;
+			page = 0;
+			while(Address>=0x800000)
+			{
+				Address-=0x800000;
+				page+=0x1000;
+			}
+			SetPSRampage(page);
+			TCHAR *plugname = strrchr(plugin, '/');
+			make_pogoshell_arguments(plugname ? plugname+1 : plugin, filename, rom_start_address, filesize, Address, tableaddr);
+		}
 		SetPSRampage(0);
 		return 0;
 	}
@@ -1610,7 +1722,7 @@ u32 Load_Thumbnail(TCHAR *pfilename_pic)
 		f_close(&gfile);
 					
 		memset(picpath,00,30);
-		sprintf(picpath,"/IMGS/%c/%c/%c%c%c%c.bmp",GAMECODE[0],GAMECODE[1],GAMECODE[0],GAMECODE[1],GAMECODE[2],GAMECODE[3]);						
+		sprintf(picpath,IMGS_FOLDER "/%c/%c/%c%c%c%c.bmp",GAMECODE[0],GAMECODE[1],GAMECODE[0],GAMECODE[1],GAMECODE[2],GAMECODE[3]);						
 		res = f_open(&gfile,picpath, FA_READ);
 		if(res == FR_OK)
 		{
@@ -1651,6 +1763,15 @@ void SD_list_L_START(u32 show_offset,u32 file_select,u32 folder_total)
 //---------------------------------------------------------------------------------
 u32 Check_file_type(TCHAR *pfilename)
 {
+	TCHAR *ext = strrchr(pfilename, '.');
+	if(ext && ext[1] && strcasecmp(ext+1, "gba") && (strlen(PLUG_FOLDER)+strlen(ext)+5 < sizeof(plugin)))
+	{
+		sprintf(plugin, PLUG_FOLDER "/%s.gba", ext+1);
+		if(f_stat(plugin, NULL) == FR_OK) return EMU_PLUGIN;
+		sprintf(plugin, PLUG_FOLDER "/%s.bin", ext+1);
+		if(f_stat(plugin, NULL) == FR_OK) return EMU_PLUGIN;
+	}
+	plugin[0] = 0;
 	u32 strlen8 = strlen(pfilename) ;
 	//u32 is_EMU;
 	if(!strcasecmp(&(pfilename[strlen8-3]), "gba"))
@@ -1731,11 +1852,52 @@ u32 Get_savefilesize(BYTE saveMODE)
 	return 	savefilesize;
 }
 //---------------------------------------------------------------------------------
+//Copy a file using pReadCache as the buffer. Returns 1 on success.
+u32 Copy_file(const TCHAR *src, const TCHAR *dst)
+{
+	FIL fsrc, fdst;
+	UINT br, bw;
+	u32 ok = 1;
+	if(f_open(&fsrc, src, FA_READ) != FR_OK) return 0;
+	if(f_open(&fdst, dst, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK){
+		f_close(&fsrc);
+		return 0;
+	}
+	while(1){
+		if(f_read(&fsrc, pReadCache, MAX_pReadCache_size, &br) != FR_OK){ ok = 0; break; }
+		if(br == 0) break;
+		if(f_write(&fdst, pReadCache, br, &bw) != FR_OK || bw != br){ ok = 0; break; }
+	}
+	f_close(&fsrc);
+	f_close(&fdst);
+	return ok;
+}
+//---------------------------------------------------------------------------------
+//Keep the last SAVE_BACKUP_COUNT versions of a save in /BACKUP/SAVER:
+//name.sav.1 is the newest, name.sav.5 the oldest. Call with cwd = SAVER_FOLDER.
+void Backup_savefile(const TCHAR *savfilename)
+{
+	TCHAR from[MAX_path_len], to[MAX_path_len];
+	s32 i;
+	if(strlen(BACKUP_SAVER_FOLDER) + strlen(savfilename) + 4 >= MAX_path_len) return;
+	f_mkdir(BACKUP_FOLDER);
+	f_mkdir(BACKUP_SAVER_FOLDER);
+	sprintf(to, BACKUP_SAVER_FOLDER "/%s.%d", savfilename, SAVE_BACKUP_COUNT);
+	f_unlink(to);
+	for(i = SAVE_BACKUP_COUNT - 1; i >= 1; i--){
+		sprintf(from, BACKUP_SAVER_FOLDER "/%s.%ld", savfilename, i);
+		sprintf(to,   BACKUP_SAVER_FOLDER "/%s.%ld", savfilename, i + 1);
+		f_rename(from, to);
+	}
+	sprintf(to, BACKUP_SAVER_FOLDER "/%s.1", savfilename);
+	Copy_file(savfilename, to);
+}
+//---------------------------------------------------------------------------------
 u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 {
 	u32 res;
 	u32 savefilesize=0;	
-	TCHAR savfilename[100];
+	TCHAR savfilename[104];
 	u32 strlen8;
 	
 	res=f_chdir(SAVER_FOLDER);	
@@ -1744,24 +1906,12 @@ u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 	}
 	
 	memcpy(savfilename,pfilename,100);
-	strlen8 = strlen(savfilename);		
-	if(is_EMU){
-		if(is_EMU ==2){//gb
-			(savfilename)[strlen8-2] = 'e';
-			(savfilename)[strlen8-1] = 's';
-			(savfilename)[strlen8-0] = 'v';		
-			(savfilename)[strlen8+1] = 0;	
-		}		
-		else{
-			(savfilename)[strlen8-3] = 'e';
-			(savfilename)[strlen8-2] = 's';
-			(savfilename)[strlen8-1] = 'v';
-		}	
-	}
-	else{//gba		
-		(savfilename)[strlen8-3] = 's';
-		(savfilename)[strlen8-2] = 'a';
-		(savfilename)[strlen8-1] = 'v';
+	savfilename[100] = 0;
+	strlen8 = strlen(savfilename);
+	{
+		TCHAR *dot = strrchr(savfilename, '.');
+		if(!dot) dot = savfilename + strlen8;
+		strcpy(dot, is_EMU ? ".esv" : ".sav");
 	}
 	//#ifdef DEBUG
 		//DEBUG_printf("sav %s",savfilename);
@@ -1772,8 +1922,9 @@ u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 	res = f_open(&gfile,savfilename, FA_OPEN_EXISTING);		
 	if(res == FR_OK)//have a old save file
 	{
-		savefilesize = f_size(&gfile);		
-		f_close(&gfile);				
+		savefilesize = f_size(&gfile);
+		f_close(&gfile);
+		Backup_savefile(savfilename);				
 	}					
 	else //make a new one
 	{	
@@ -1903,6 +2054,18 @@ void Set_saveMODE(BYTE saveMODE)
 //---------------------------------------------------------------------------------
 // Program entry point
 //---------------------------------------------------------------------------------
+//---------------------------------------------------------------------------------
+void Ensure_system_folders(void)
+{
+	f_mkdir(SYSTEM_FOLDER);
+	f_mkdir(SAVER_FOLDER);
+	f_mkdir(PATCH_FOLDER);
+	f_mkdir(RTS_FOLDER);
+	f_mkdir(PLUG_FOLDER);
+	f_mkdir(BACKUP_FOLDER);
+	f_mkdir(BACKUP_SAVER_FOLDER);
+}
+//---------------------------------------------------------------------------------
 int main(void) {
 
 	irqInit();
@@ -1955,6 +2118,7 @@ int main(void) {
 	}
 	VBlankIntrWait();	
 	
+	Ensure_system_folders();
 	Check_save_flag();
 
 	f_chdir("/");
@@ -2870,9 +3034,13 @@ re_show_menu:
 		
 	  FAT_table_buffer[0x1F4/4] = SET_PARAMETER_MODE;
 		Send_FATbuffer(FAT_table_buffer,1);
-							
+
 		res=LoadEMU2PSRAM(pfilename,is_EMU);
-		SetRompageWithHardReset(0x200,key_L);
+		if(res){
+			Show_error_num(1);
+			return 0;
+		}
+		SetRompageWithHardReset(0x200,(is_EMU==EMU_PLUGIN) ? BOOT_PLUGIN : key_L);
 		while(1);
 	}		
 	else {	//gba file

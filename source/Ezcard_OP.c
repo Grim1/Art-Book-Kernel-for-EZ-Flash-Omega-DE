@@ -255,9 +255,17 @@ void IWRAM_CODE SetRompageWithHardReset(u16 page,u32 bootmode)
 {
 	Set_RTC_status(gl_ingame_RTC_open_status);
 	SetRompage(page);
-	RegisterRamReset(RESET_EWRAM|RESET_PALETTE| RESET_VRAM|RESET_OAM |RESET_SIO | RESET_SOUND | RESET_OTHER);
+	RegisterRamReset(((bootmode==BOOT_PLUGIN)?0:RESET_EWRAM)|RESET_PALETTE| RESET_VRAM|RESET_OAM |RESET_SIO | RESET_SOUND | RESET_OTHER);
 	if(bootmode==1){
 		HardReset();
+	}
+	else if(bootmode==BOOT_PLUGIN){
+		//PogoShell plugin: keep the arguments at the top of EWRAM, clear the rest
+		u32 i;
+		vu32 *p = (vu32*)0x02000000;
+		for(i=0;i<(POGO_ARGS_ADDR-0x02000000)/4;i++)
+			p[i]=0;
+		SoftReset_now();
 	}
 	else{
 		SoftReset_now();
