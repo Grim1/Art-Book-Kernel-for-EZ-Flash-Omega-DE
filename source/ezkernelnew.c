@@ -1540,53 +1540,61 @@ void save_set_info_SELECT(void)
 	Save_SET_info(SET_info_buffer,0x200);
 }
 //---------------------------------------------------------------------------------
+//Natural, case-insensitive name compare: "game 2" < "Game 10" < "zelda"
+#define SORT_LOWER(c) (((c) >= 'A' && (c) <= 'Z') ? ((c) + 32) : (c))
+#define SORT_DIGIT(c) ((c) >= '0' && (c) <= '9')
+static int Name_compare(const char *a, const char *b)
+{
+	while(*a && *b)
+	{
+		if(SORT_DIGIT(*a) && SORT_DIGIT(*b))
+		{
+			const char *da, *db;
+			u32 la = 0, lb = 0;
+			while(*a == '0') a++;
+			while(*b == '0') b++;
+			da = a; db = b;
+			while(SORT_DIGIT(da[la])) la++;
+			while(SORT_DIGIT(db[lb])) lb++;
+			if(la != lb) return (la < lb) ? -1 : 1;
+			while(la--)
+			{
+				if(*a != *b) return (*a < *b) ? -1 : 1;
+				a++; b++;
+			}
+			continue;
+		}
+		{
+			int ca = SORT_LOWER((unsigned char)*a);
+			int cb = SORT_LOWER((unsigned char)*b);
+			if(ca != cb) return ca - cb;
+		}
+		a++; b++;
+	}
+	return SORT_LOWER((unsigned char)*a) - SORT_LOWER((unsigned char)*b);
+}
+static int Folder_compare(const void *x, const void *y)
+{
+	return Name_compare(((const FM_Folder_FS*)x)->filename, ((const FM_Folder_FS*)y)->filename);
+}
+static int File_compare(const void *x, const void *y)
+{
+	return Name_compare(((const FM_FILE_FS*)x)->filename, ((const FM_FILE_FS*)y)->filename);
+}
+//---------------------------------------------------------------------------------
 //Sort folder
 void Sort_folder(u32 folder_total)
 {
-	u32 ret;
-	u32 i;
-	int get;
-	if(folder_total>1)
-	{
-		for(ret=0;ret<folder_total-1;ret++)
-		{
-			for(i=0;i<folder_total-ret-1;i++)
-			{
-				get = strcmp(pFolder[i].filename,pFolder[i+1].filename) ;
-				if(get>0)
-				{
-					dmaCopy(&pFolder[i+1],&(pFilename_temp.filename),sizeof(FM_Folder_FS));
-					dmaCopy(&pFolder[i],&pFolder[i+1],sizeof(FM_Folder_FS));
-					dmaCopy(&(pFilename_temp.filename),&pFolder[i],sizeof(FM_Folder_FS));					
-				}
-			}
-		}
-	}
+	if(folder_total > 1)
+		qsort(pFolder, folder_total, sizeof(FM_Folder_FS), Folder_compare);
 }
 //---------------------------------------------------------------------------------
 //Sort file 
 void Sort_file(u32 game_total_SD)
 {
-	u32 ret;
-	u32 i;
-	int get;
-	if(game_total_SD>1)
-	{
-		for(ret=0;ret<game_total_SD-1;ret++)
-		{
-			for(i=0;i<game_total_SD-ret-1;i++)
-			{
-				get = strcmp(pFilename_buffer[i].filename,pFilename_buffer[i+1].filename) ;
-				if(get>0)
-				{
-					dmaCopy(&pFilename_buffer[i+1],&pFilename_temp,sizeof(FM_FILE_FS));
-					dmaCopy(&pFilename_buffer[i],&pFilename_buffer[i+1],sizeof(FM_FILE_FS));
-					dmaCopy(&pFilename_temp,&pFilename_buffer[i],sizeof(FM_FILE_FS));					
-				}
-			}
-		}
-	}	
-}	
+	if(game_total_SD > 1)
+		qsort(pFilename_buffer, game_total_SD, sizeof(FM_FILE_FS), File_compare);
+}
 //---------------------------------------------------------------------------------
 u32 Load_Thumbnail(TCHAR *pfilename_pic)
 {
@@ -2322,9 +2330,9 @@ re_showfile:
 		      if( show_offset+file_select <  folder_total)
 		      {	   				
 	   				if(strcmp(currentpath,"/") !=0){	
-	   					sprintf(currentpath,"%s%s",currentpath,"/");
+	   					strcat(currentpath,"/");
 						}
-		      	sprintf(currentpath,"%s%s",currentpath,pFolder[show_offset+file_select].filename);
+		      	strncat(currentpath,pFolder[show_offset+file_select].filename,MAX_path_len-1-strlen(currentpath));
 		      	
 						res=f_chdir(currentpath);
 						if(res != FR_OK){
