@@ -13,5 +13,9 @@ $env:MSYSTEM = 'MSYS'
 if ($LASTEXITCODE -ne 0) { throw "make failed" }
 if ($target -eq 'clean') { exit 0 }
 
-python "$root\tools\pack_kernel.py"
+# Restyle the stock screens (writes build\image_theme.bin; image.bin itself is left as is)
+python "$root\tools\theme\make_theme.py" "$root\image.bin" "$root\build\image_theme.bin"
+if ($LASTEXITCODE -ne 0) { throw "theme failed" }
+
+python "$root\tools\pack_kernel.py" "$root\omega-de-kernel-main.gba" "$root\build\image_theme.bin"
 if ($LASTEXITCODE -ne 0) { throw "packing failed" }

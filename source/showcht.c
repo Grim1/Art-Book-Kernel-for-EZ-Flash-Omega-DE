@@ -22,7 +22,7 @@ u32 gl_cheat_count;
 
 extern u16 gl_select_lang;
 
-u16 gl_color_chtBG    = RGB(4,8,0xC);
+u16 gl_color_chtBG    = RGB(3,3,5);
 //------------------------------------------------------------------
 
 
