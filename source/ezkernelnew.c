@@ -816,6 +816,7 @@ u32 show_recently_play(void)
 //------------------------------------------------------------------
 void Make_recently_play_file(TCHAR* path,TCHAR* gamefilename)
 {
+	UI_note_launch(path, gamefilename);
 	u32 res;
 	u32 i;
 	u32  count;
@@ -2100,6 +2101,7 @@ refind_file:
 //NOR_list:
 //SD_list:
 re_showfile:
+	play_re = 0xBB;
 	
 	shift =0;
 	page_mode=0;
@@ -2303,6 +2305,19 @@ re_showfile:
 		   	 	}
 		    }
 		    shift = 0;
+			}
+			else if((keysdown & KEY_RIGHT) && (page_num==SD_list) && (show_offset+file_select >= folder_total) && (show_offset+file_select < game_folder_total))
+			{
+				if(UI_details(&show_offset,&file_select)){
+					res = SD_list_MENU(show_offset,file_select,0xBB);
+					if(res){
+						if(res==2){
+							page_num = NOR_list;
+						}
+						goto refind_file ;
+					}
+				}
+				goto re_showfile;
 			}
 			else if(keysrepeat & KEY_RIGHT)
 			{

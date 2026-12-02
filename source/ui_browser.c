@@ -140,7 +140,8 @@ static u32 ui_text(const char *str, int x, int y, u32 maxpx, u16 c)
 }
 
 //Word-wrap str into at most maxlines lines. Adds ".." when it does not all fit.
-static void ui_wrap(const char *str, int x, int y, u32 maxpx, u32 maxlines, u32 lineh, u16 c, u16 shadow)
+//Returns the number of lines drawn.
+static u32 ui_wrap(const char *str, int x, int y, u32 maxpx, u32 maxlines, u32 lineh, u16 c, u16 shadow)
 {
 	u32 line;
 	for(line = 0; line < maxlines && *str; line++){
@@ -169,6 +170,7 @@ static void ui_wrap(const char *str, int x, int y, u32 maxpx, u32 maxlines, u32 
 		str += n;
 		y += lineh;
 	}
+	return line;
 }
 
 //An ASCII character drawn 3x size.
@@ -461,10 +463,10 @@ static void ui_frame(int x, int y, int w, int h)
 }
 
 //Generated card for games without a cover, and for folders.
-static void ui_draw_card(const char *disp, const char *name, u32 is_folder)
+static void ui_draw_card(const char *disp, const char *name, u32 is_folder, int cx, int top)
 {
-	int x = COVER_CX - CARD_W / 2;
-	int y = COVER_Y;
+	int x = cx - CARD_W / 2;
+	int y = top;
 	char label[8];
 
 	if(is_folder){
@@ -581,41 +583,53 @@ static u32 ui_load_screenshot(const char *code)
 	return ok;
 }
 
-static void ui_show_cover(u32 idx)
+//Draws the cover (or screenshot, or generated card) centered on cx, in the
+//UI_COVER_MAX_W x UI_COVER_MAX_H box starting at top. Returns 1 if a game code was found.
+static u32 ui_show_cover_at(u32 idx, int cx, int top, char code[5])
 {
 	u32 is_folder;
 	char disp[100];
 	char path[MAX_path_len + 4];
-	char code[5];
 	u32 w, h;
 
-	ui_clear_cover();
-	if(idx >= ui_total()) return;
+	code[0] = 0;
+	if(idx >= ui_total()) return 0;
 	const char *name = ui_item_name(idx, &is_folder);
 	ui_display_name(name, is_folder, disp, sizeof(disp));
 	ui_item_path(idx, path, sizeof(path));
 
 	if(!is_folder && ui_is_gba(name) && ui_game_code(path, code)){
 		if(ui_load_cover(code, &w, &h)){
-			int x = COVER_CX - w / 2;
-			int y = COVER_Y + (UI_COVER_MAX_H - h) / 2;
+			int x = cx - w / 2;
+			int y = top + (UI_COVER_MAX_H - h) / 2;
 			ui_frame(x, y, w, h);
 			DrawPic((u16*)(COVER_BUF + 16), x, y, w, h, 0, 0, 1);
-			return;
+			return 1;
 		}
 		if(ui_load_screenshot(code)){
 			//crop the 120x80 shot to 104 wide
 			u16 *src = (u16*)(COVER_BUF + 0x36) + 8;
-			int x = COVER_CX - 52;
-			int y = COVER_Y + 8;
+			int x = cx - 52;
+			int y = top + 8;
 			u32 row;
 			ui_frame(x, y, 104, 80);
 			for(row = 0; row < 80; row++)
 				dmaCopy(src + row * 120, VideoBuffer + (y + row) * SCR_W + x, 104 * 2);
-			return;
+			return 1;
 		}
+		ui_draw_card(disp, name, is_folder, cx, top);
+		return 1;
 	}
-	ui_draw_card(disp, name, is_folder);
+	code[0] = 0;
+	ui_draw_card(disp, name, is_folder, cx, top);
+	return 0;
+}
+
+static void ui_show_cover(u32 idx)
+{
+	char code[5];
+	ui_clear_cover();
+	ui_show_cover_at(idx, COVER_CX, COVER_Y, code);
 }
 
 //---------------------------------------------------------------------------------
@@ -859,4 +873,307 @@ u32 UI_show_favorites(void)
 	strncpy(UI_launch_path, FAV_BUF + r * FAV_PATH_LEN, sizeof(UI_launch_path) - 1);
 	UI_launch_path[sizeof(UI_launch_path) - 1] = 0;
 	return UI_PLAY_PATH;
+}
+
+//---------------------------------------------------------------------------------
+//Per-game data the cart keeps: rating, launches, play time, last played.
+//GAMEDATA_FILE holds GAME_REC records; key is the game code, or '#' and a hash
+//of the file name for ROMs without one.
+typedef struct {
+	char key[8];
+	u8 rating;          //0-5 stars
+	u8 flags;
+	u16 launches;
+	u32 play_sec;
+	u32 last_played;    //FAT date/time
+	u32 reserved;
+} GAME_REC;
+
+extern DWORD get_fattime(void);
+
+static void gd_key(const char *path, const char *code, char key[8])
+{
+	char tmp[12];
+	memset(key, 0, 8);
+	if(code && code[0]){
+		memcpy(key, code, 4);
+		return;
+	}
+	const char *b = strrchr(path, '/');
+	sprintf(tmp, "#%07lX", ui_hash(b ? b + 1 : path) & 0xFFFFFFF);
+	memcpy(key, tmp, 8);
+}
+
+//Finds key. Returns the record number, or -1 (rec is then cleared for a new record).
+static int gd_find(const char key[8], GAME_REC *rec)
+{
+	FIL f;
+	UINT br;
+	GAME_REC buf[16];
+	int n = 0, i;
+	memset(rec, 0, sizeof(*rec));
+	memcpy(rec->key, key, 8);
+	if(f_open(&f, GAMEDATA_FILE, FA_READ) != FR_OK) return -1;
+	while(f_read(&f, buf, sizeof(buf), &br) == FR_OK && br >= sizeof(GAME_REC)){
+		for(i = 0; i < (int)(br / sizeof(GAME_REC)); i++, n++){
+			if(!memcmp(buf[i].key, key, 8)){
+				*rec = buf[i];
+				f_close(&f);
+				return n;
+			}
+		}
+	}
+	f_close(&f);
+	return -1;
+}
+
+//Writes rec at its record number, or appends it (index -1). Returns its record number.
+static int gd_save(const GAME_REC *rec, int index)
+{
+	FIL f;
+	UINT bw;
+	if(f_open(&f, GAMEDATA_FILE, FA_READ | FA_WRITE | FA_OPEN_ALWAYS) != FR_OK) return index;
+	if(index < 0) index = f_size(&f) / sizeof(GAME_REC);
+	f_lseek(&f, index * sizeof(GAME_REC));
+	f_write(&f, rec, sizeof(GAME_REC), &bw);
+	f_close(&f);
+	return index;
+}
+
+void UI_note_launch(const char *dir, const char *name)
+{
+	char path[MAX_path_len + 4];
+	char key[8];
+	char code[5];
+	GAME_REC rec;
+	if(!strcmp(dir, "/")) snprintf(path, sizeof(path), "/%s", name);
+	else snprintf(path, sizeof(path), "%s/%s", dir, name);
+	if(!ui_is_gba(path) || !ui_game_code(path, code)) code[0] = 0;
+	gd_key(path, code, key);
+	int idx = gd_find(key, &rec);
+	if(rec.launches < 0xFFFF) rec.launches++;
+	rec.last_played = get_fattime();
+	gd_save(&rec, idx);
+}
+
+//---------------------------------------------------------------------------------
+//Details page
+#define D_COVER_CX    58
+#define D_TOP         20
+#define D_RX          118
+#define D_RW          (SCR_W - D_RX - 4)
+#define D_FOOTER_Y    147
+#define META_BUF      ((char*)(pReadCache + 0x16000))
+#define META_SIZE     0x1000
+
+static const char *m_title, *m_year, *m_genre, *m_dev, *m_pub, *m_desc;
+
+static void meta_load(const char *code)
+{
+	FIL f;
+	UINT br = 0;
+	char path[40];
+	char *p;
+	m_title = m_year = m_genre = m_dev = m_pub = m_desc = 0;
+	if(!code[0]) return;
+	sprintf(path, "/SYSTEM/META/%s.txt", code);
+	if(f_open(&f, path, FA_READ) != FR_OK) return;
+	f_read(&f, META_BUF, META_SIZE - 1, &br);
+	f_close(&f);
+	META_BUF[br] = 0;
+	for(p = META_BUF; *p; ){
+		char *line = p;
+		while(*p && *p != '\n') p++;
+		if(*p) *p++ = 0;
+		u32 len = strlen(line);
+		if(len && line[len-1] == '\r') line[len-1] = 0;
+		char *eq = strchr(line, '=');
+		if(!eq || !eq[1]) continue;
+		*eq = 0;
+		const char *v = eq + 1;
+		if(!strcmp(line, "title")) m_title = v;
+		else if(!strcmp(line, "year")) m_year = v;
+		else if(!strcmp(line, "genre")) m_genre = v;
+		else if(!strcmp(line, "dev")) m_dev = v;
+		else if(!strcmp(line, "pub")) m_pub = v;
+		else if(!strcmp(line, "desc")) m_desc = v;
+	}
+}
+
+static void fmt_date(u32 ts, char *out)
+{
+	u32 d = ts >> 16;
+	sprintf(out, "%04lu-%02lu-%02lu", (d >> 9) + 1980, (d >> 5) & 15, d & 31);
+}
+
+static void ui_star(int x, int y, u16 c)
+{
+	u32 r, b;
+	for(r = 0; r < 7; r++)
+		for(b = 0; b < 7; b++)
+			if(star_icon[r] & (0x80 >> b)) ui_fill(x + b * 2, y + r * 2, 2, 2, c);
+}
+
+static void ui_details_stars(u32 rating)
+{
+	u32 i;
+	ui_fill(D_RX, 88, D_RW, 15, C_BG);
+	for(i = 0; i < 5; i++)
+		ui_star(D_RX + i * 17, 89, i < rating ? C_FAV : C_LINE);
+}
+
+static void ui_details_fav(u32 idx)
+{
+	ui_fill(4, 134, D_RX - 8, 12, C_BG);
+	if(ui_is_fav(idx)){
+		ui_star(8, 135, C_FAV);
+		ui_text("Favorite", 26, 134, 80, C_FAV);
+	}
+}
+
+static void ui_details_row(int y, const char *label, const char *value)
+{
+	ui_text(label, D_RX, y, 44, C_DIM);
+	ui_text(value, D_RX + 44, y, D_RW - 44, C_TEXT);
+}
+
+static void ui_details_right(u32 idx, const GAME_REC *rec, u32 about)
+{
+	static FILINFO fno EWRAM_BSS;
+	char disp[100], msg[40], sav[MAX_path_len];
+	u32 is_folder;
+	const char *name = ui_item_name(idx, &is_folder);
+
+	ui_fill(D_RX - 2, HEADER_H, SCR_W - D_RX + 2, D_FOOTER_Y - HEADER_H, C_BG);
+	if(about && m_desc){
+		ui_wrap(m_desc, D_RX, D_TOP, D_RW, 10, 12, C_TEXT, C_TEXT);
+		return;
+	}
+	ui_display_name(name, 0, disp, sizeof(disp));
+	int y = D_TOP + ui_wrap(m_title ? m_title : disp, D_RX, D_TOP, D_RW, 3, 13, C_SEL_TEXT, C_SHADOW) * 13 + 3;
+
+	msg[0] = 0;
+	if(m_year) strncat(msg, m_year, 4);
+	if(m_genre){
+		if(msg[0]) strcat(msg, "  ");
+		strncat(msg, m_genre, sizeof(msg) - strlen(msg) - 1);
+	}
+	if(msg[0]){ ui_text(msg, D_RX, y, D_RW, C_ACCENT); y += 13; }
+	if(m_dev || m_pub) ui_wrap(m_dev ? m_dev : m_pub, D_RX, y, D_RW, (y < 60) ? 2 : 1, 12, C_DIM, C_DIM);
+
+	ui_details_stars(rec->rating);
+
+	if(rec->play_sec){
+		u32 h = rec->play_sec / 3600, m = (rec->play_sec / 60) % 60;
+		sprintf(msg, "%luh %02lum", h, m);
+	}
+	else if(rec->launches) sprintf(msg, "%u time%s", rec->launches, rec->launches == 1 ? "" : "s");
+	else strcpy(msg, "Never");
+	ui_details_row(108, "Played", msg);
+
+	if(rec->last_played) fmt_date(rec->last_played, msg);
+	else strcpy(msg, "-");
+	ui_details_row(121, "Last", msg);
+
+	//save file: /SYSTEM/SAVER/<name>.sav
+	snprintf(sav, sizeof(sav), SAVER_FOLDER "/%s", name);
+	char *dot = strrchr(sav, '.');
+	if(dot && dot > strrchr(sav, '/')) strcpy(dot, ".sav");
+	else strncat(sav, ".sav", sizeof(sav) - strlen(sav) - 1);
+	if(f_stat(sav, &fno) == FR_OK) fmt_date((u32)fno.fdate << 16, msg);
+	else strcpy(msg, "None");
+	ui_details_row(134, "Save", msg);
+}
+
+static void ui_details_draw(u32 idx, GAME_REC *rec, int *rec_index, u32 about)
+{
+	char code[5], key[8], path[MAX_path_len + 4], msg[40];
+	u32 is_folder;
+	const char *name = ui_item_name(idx, &is_folder);
+
+	ui_fill(0, HEADER_H, SCR_W, D_FOOTER_Y - HEADER_H, C_BG);
+	ui_show_cover_at(idx, D_COVER_CX, D_TOP, code);
+	ui_item_path(idx, path, sizeof(path));
+	gd_key(path, code, key);
+	*rec_index = gd_find(key, rec);
+	meta_load(code);
+
+	u32 size = pFilename_buffer[idx - folder_total].filesize;
+	if(size >= 0x100000) sprintf(msg, "%.4s  %lu MB", code[0] ? code : ui_ext(name), size >> 20);
+	else sprintf(msg, "%.4s  %lu KB", code[0] ? code : ui_ext(name), (size + 1023) >> 10);
+	ui_text(msg, 8, 121, D_RX - 12, C_DIM);
+	ui_details_fav(idx);
+	ui_details_right(idx, rec, about);
+
+	ui_fill(0, D_FOOTER_Y, SCR_W, SCR_H - D_FOOTER_Y, C_HEADER);
+	ui_fill(0, D_FOOTER_Y, SCR_W, 1, C_LINE);
+	ui_text(m_desc ? "A Play  L/R Rate  SEL Fav  START Info"
+	               : "A Play  L/R Rate  SEL Fav  B Back", 4, D_FOOTER_Y + 1, SCR_W - 8, C_DIM);
+}
+
+u32 UI_details(u32 *show_offset, u32 *file_select)
+{
+	u32 idx = *show_offset + *file_select;
+	u32 total = ui_total();
+	u32 about = 0;
+	GAME_REC rec;
+	int rec_index;
+	char title[100];
+
+	if(idx < folder_total || idx >= total) return 0;
+	ui_fill(0, 0, SCR_W, HEADER_H - 1, C_HEADER);
+	ui_fill(0, HEADER_H - 1, SCR_W, 1, C_LINE);
+	ui_fill(4, 4, 2, 7, C_ACCENT);
+	const char *p = strrchr(currentpath, '/');
+	strncpy(title, (!p || !p[1]) ? "SD CARD" : p + 1, sizeof(title) - 1);
+	title[sizeof(title) - 1] = 0;
+	ui_text(title, 10, 2, 190, C_TEXT);
+	ui_clock_last = 0xFFFF;
+	ui_details_draw(idx, &rec, &rec_index, about);
+
+	while(1){
+		VBlankIntrWait();
+		VBlankIntrWait();
+		if(ui_clock_tick-- == 0 || ui_clock_last == 0xFFFF){
+			ui_clock_tick = 30;
+			ui_draw_clock();
+		}
+		scanKeys();
+		u16 down = keysDown();
+		u16 rep = keysDownRepeat();
+		if(rep & KEY_DOWN){
+			if(idx + 1 < total){ idx++; about = 0; ui_details_draw(idx, &rec, &rec_index, about); }
+		}
+		else if(rep & KEY_UP){
+			if(idx > folder_total){ idx--; about = 0; ui_details_draw(idx, &rec, &rec_index, about); }
+		}
+		else if(down & (KEY_L | KEY_R)){
+			u32 r = rec.rating;
+			if((down & KEY_R) && r < 5) r++;
+			if((down & KEY_L) && r > 0) r--;
+			if(r != rec.rating){
+				rec.rating = r;
+				rec_index = gd_save(&rec, rec_index);
+				if(!about) ui_details_stars(r);
+			}
+		}
+		else if(down & KEY_SELECT){
+			char path[MAX_path_len + 4];
+			ui_item_path(idx, path, sizeof(path));
+			fav_toggle_path(path);
+			ui_details_fav(idx);
+		}
+		else if((down & KEY_START) && m_desc){
+			about = !about;
+			ui_details_right(idx, &rec, about);
+		}
+		else if(down & KEY_A){
+			ui_set_index(idx, show_offset, file_select);
+			return 1;
+		}
+		else if(down & (KEY_B | KEY_LEFT)){
+			ui_set_index(idx, show_offset, file_select);
+			return 0;
+		}
+	}
 }

@@ -44,4 +44,12 @@ u32 UI_show_list(const char *title, const char *paths, u32 stride, u32 count);
 //Favorites list. Returns UI_PLAY_PATH with UI_launch_path set, or 0xBB for B.
 u32 UI_show_favorites(void);
 
+//Per-game data (rating, launches, play time, last played).
+#define GAMEDATA_FILE     "/SYSTEM/GAMEDATA.BIN"
+//Record a launch of dir/name (last played, launch count).
+void UI_note_launch(const char *dir, const char *name);
+//Details page for the selected file. Returns 1 to play it, 0 to go back.
+//show_offset/file_select follow the game shown when it closes.
+u32 UI_details(u32 *show_offset, u32 *file_select);
+
 #endif

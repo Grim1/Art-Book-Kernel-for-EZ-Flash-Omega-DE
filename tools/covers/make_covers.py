@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Make box-art covers for the Omega kernel's game browser.
+"""Make box-art covers and game info for the Omega kernel's game browser.
 
 Scans an SD card for .gba files, looks each one up in the libretro database
 (by the game code in the ROM header), downloads the box art from
-libretro-thumbnails and writes /SYSTEM/COVERS/<GAMECODE>.cov on the card.
+libretro-thumbnails and writes, on the card:
+    /SYSTEM/COVERS/<GAMECODE>.cov   cover image
+    /SYSTEM/META/<GAMECODE>.txt     title, year, genre, developer, publisher
+A "desc=" line you add to a .txt file yourself is kept when it is rewritten;
+the details page shows it with START.
 
 Usage:
     python make_covers.py E:\\              add covers that are missing
@@ -17,6 +21,7 @@ import difflib
 import re
 import sys
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 import zlib
@@ -27,6 +32,9 @@ from PIL import Image
 SYSTEM = "Nintendo - Game Boy Advance"
 DAT_URL = ("https://raw.githubusercontent.com/libretro/libretro-database/master/"
            "metadat/no-intro/" + urllib.parse.quote(SYSTEM) + ".dat")
+META_URL = ("https://raw.githubusercontent.com/libretro/libretro-database/master/"
+            "metadat/{field}/" + urllib.parse.quote(SYSTEM) + ".dat")
+META_FIELDS = {"releaseyear": "year", "genre": "genre", "developer": "dev", "publisher": "pub"}
 ART_URLS = [
     "https://raw.githubusercontent.com/libretro-thumbnails/" + SYSTEM.replace(" ", "_")
     + "/master/Named_Boxarts/{name}.png",
@@ -46,13 +54,17 @@ def fetch(url):
         return r.read()
 
 
-def load_dat():
-    path = CACHE / "gba.dat"
+def cached(name, url):
+    path = CACHE / name
     if not path.exists() or time.time() - path.stat().st_mtime > DAT_MAX_AGE:
-        print("Downloading the libretro GBA database...")
+        print(f"Downloading {name}...")
         CACHE.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(fetch(DAT_URL))
-    text = path.read_text(encoding="utf-8", errors="replace")
+        path.write_bytes(fetch(url))
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def load_dat():
+    text = cached("gba.dat", DAT_URL)
     games = []
     for block in re.findall(r"^game \((.*?)^\)", text, re.S | re.M):
         name = re.search(r'^\s*name "(.*)"', block, re.M)
@@ -68,6 +80,52 @@ def load_dat():
             "size": int(size.group(1)) if size else None,
         })
     return games
+
+
+def load_meta():
+    """crc -> {"year": .., "genre": .., "dev": .., "pub": ..}"""
+    meta = {}
+    for field, key in META_FIELDS.items():
+        text = cached(f"gba_{field}.dat", META_URL.format(field=field))
+        for block in re.findall(r"^game \((.*?)^\)", text, re.S | re.M):
+            crc = re.search(r"crc ([0-9A-Fa-f]{8})", block)
+            val = re.search(r'^\s*' + field + r' "(.*)"', block, re.M)
+            if crc and val:
+                meta.setdefault(crc.group(1).upper(), {})[key] = val.group(1)
+    return meta
+
+
+def ascii_text(s):
+    """The kernel font has ASCII and GBK only: drop accents and other symbols."""
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def display_title(name):
+    """No-Intro name to a plain title: drop the (Region) tags, put ", The" back in front."""
+    t = re.sub(r"\s*\(.*$", "", name).strip()
+    m = re.match(r"^(.*?), (The|A|An)( - .*)?$", t)
+    if m:
+        t = f"{m.group(2)} {m.group(1)}{m.group(3) or ''}"
+    return ascii_text(t)
+
+
+def write_meta(path, entry, meta):
+    lines = [f"title={display_title(entry['name'])}"]
+    info = meta.get(entry["crc"] or "", {})
+    for key in ("year", "genre", "dev", "pub"):
+        if info.get(key):
+            val = ascii_text(info[key])
+            if key == "genre":      # "Role-playing (RPG)" -> "RPG"
+                m = re.search(r"\(([^)]+)\)", val)
+                val = m.group(1) if m else val
+            lines.append(f"{key}={val}")
+    if path.exists():   # keep the user's own description
+        old = path.read_text(encoding="ascii", errors="ignore").splitlines()
+        lines += [l for l in old if l.startswith("desc=")]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="ascii", errors="ignore", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
 
 
 # --- ROMs ------------------------------------------------------------------------------
@@ -179,9 +237,11 @@ def main():
         if g["serial"]:
             by_serial.setdefault(g["serial"], []).append(g)
 
-    out_dir = a.sd / "SYSTEM" / "COVERS"
-    done = {}            # code -> result, so duplicates are handled once
-    made = skipped = 0
+    meta = load_meta()
+    cover_dir = a.sd / "SYSTEM" / "COVERS"
+    meta_dir = a.sd / "SYSTEM" / "META"
+    seen = set()          # each game code is handled once
+    made = infos = skipped = 0
     missing = []
     for rom in find_roms(a.sd):
         code = game_code(rom)
@@ -189,34 +249,38 @@ def main():
         if not code:
             missing.append((rel, "no game code in the ROM header"))
             continue
-        if code in done:
+        if code in seen:
             continue
-        target = out_dir / f"{code}.cov"
-        if target.exists() and not a.force:
-            done[code] = "exists"
+        seen.add(code)
+        cover = cover_dir / f"{code}.cov"
+        info = meta_dir / f"{code}.txt"
+        need_cover = a.force or not cover.exists()
+        need_info = a.force or not info.exists()
+        if not need_cover and not need_info:
             skipped += 1
             continue
         entry, how = pick_entry(rom, code, by_serial, games)
         if not entry:
-            done[code] = how
             missing.append((rel, "not in the libretro database"))
             continue
         if a.dry_run:
             print(f"  {code}  {entry['name']}  ({how})")
-            done[code] = "dry"
             continue
-        art = get_art(entry["name"])
-        if not art:
-            done[code] = "no art"
-            missing.append((rel, f"no box art for \"{entry['name']}\""))
-            continue
-        out_dir.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(to_cov(art))
-        done[code] = "made"
-        made += 1
+        if need_info:
+            write_meta(info, entry, meta)
+            infos += 1
+        if need_cover:
+            art = get_art(entry["name"])
+            if not art:
+                missing.append((rel, f"no box art for \"{entry['name']}\""))
+                continue
+            cover_dir.mkdir(parents=True, exist_ok=True)
+            cover.write_bytes(to_cov(art))
+            made += 1
         print(f"  {code}  {entry['name']}")
 
-    print(f"\n{made} covers made, {skipped} already there, {len(missing)} without a cover.")
+    print(f"\n{made} covers and {infos} info files made, {skipped} games already done, "
+          f"{len(missing)} without a cover.")
     for rel, why in missing:
         print(f"  - {rel}: {why}")
 

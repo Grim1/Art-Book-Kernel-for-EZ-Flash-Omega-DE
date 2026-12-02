@@ -14,7 +14,7 @@
 #include "ui_browser.h"
 #include "test_cover.h"
 
-#define SCENES 8      //must match build_preview.ps1
+#define SCENES 10     //must match build_preview.ps1
 
 u8 pReadCache[MAX_pReadCache_size] EWRAM_BSS;
 FM_FILE_FS pFilename_buffer[MAX_files] EWRAM_BSS;
@@ -46,11 +46,14 @@ static u32 f_len, f_pos;
 static u8 rom_header[0xB0];
 static char fav_file[2048] = "/GBA/Golden Sun.gba\n/GBA/RPG/Mother 3 (Japan) [T-En by Tomato].gba\n/GBA/Tetris Worlds.gba\n";
 static u32 writing;
+static const char meta_agse[] = "title=Golden Sun\nyear=2001\ngenre=RPG\ndev=Camelot Software Planning\npub=Nintendo\n"
+	"desc=Isaac and his friends set out to stop the power of alchemy from being unleashed on the world.\n";
+//one GAMEDATA record: AGSE, 4 stars, 3 launches, last played 2026-11-28
+static const u8 gamedata[24] = { 'A','G','S','E',0,0,0,0, 4,0, 3,0, 0,0,0,0, 0x00,0x00,0x7C,0x5D, 0,0,0,0 };
 
 FRESULT f_open(FIL *fp, const TCHAR *path, BYTE mode)
 {
 	u32 i;
-	(void)fp;
 	writing = 0;
 	f_pos = 0;
 	if(!strcmp(path, FAVORITES_FILE)){
@@ -60,6 +63,16 @@ FRESULT f_open(FIL *fp, const TCHAR *path, BYTE mode)
 	}
 	if(!strcmp(path, COVERS_FOLDER "/" COVER_CODE ".cov")){
 		f_data = test_cover; f_len = sizeof(test_cover);
+		fp->obj.objsize = f_len;
+		return FR_OK;
+	}
+	if(!strcmp(path, "/SYSTEM/META/AGSE.txt")){
+		f_data = (const u8*)meta_agse; f_len = strlen(meta_agse);
+		return FR_OK;
+	}
+	if(!strcmp(path, GAMEDATA_FILE)){
+		f_data = gamedata; f_len = sizeof(gamedata);
+		fp->obj.objsize = f_len;
 		return FR_OK;
 	}
 	const char *base = strrchr(path, '/');
@@ -74,6 +87,14 @@ FRESULT f_open(FIL *fp, const TCHAR *path, BYTE mode)
 	}
 	return FR_NO_FILE;
 }
+FRESULT f_write(FIL *fp, const void *buff, UINT btw, UINT *bw) { (void)fp; (void)buff; *bw = btw; return FR_OK; }
+FRESULT f_stat(const TCHAR *path, FILINFO *fno)
+{
+	if(strcmp(path, SAVER_FOLDER "/Golden Sun.sav")) return FR_NO_FILE;
+	fno->fdate = ((2026 - 1980) << 9) | (11 << 5) | 30;
+	return FR_OK;
+}
+DWORD get_fattime(void) { return 0; }
 FRESULT f_lseek(FIL *fp, FSIZE_t ofs) { (void)fp; f_pos = ofs; return FR_OK; }
 FRESULT f_close(FIL *fp) { (void)fp; writing = 0; return FR_OK; }
 FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br)
@@ -154,6 +175,7 @@ static void run(u32 offset, u32 select, u32 frames)
 static const step menu_script[] = { { 4, 6, KEY_DOWN }, { 2, 0, KEY_B } };
 static const step fav_script[]  = { { 12, 7, KEY_DOWN }, { 2, 0, KEY_B } };
 static const step recent_script[] = { { 12, 8, KEY_B } };
+static const step details_script[] = { { 12, 9, KEY_START }, { 2, 10, KEY_B } };
 
 int main(void)
 {
@@ -189,5 +211,9 @@ int main(void)
 	static char recent[3][512] = { "/GBA/Metroid Fusion.gba", "/GBA/Wario Land 4.gba", "/GBA/Zelda DX.gb" };
 	run_script(recent_script);
 	UI_show_list("Recently played", (const char*)recent, 512, 3);
+
+	off = 0; sel = 4;                //details of Golden Sun, then its description
+	run_script(details_script);
+	UI_details(&off, &sel);
 	while(1) VBlankIntrWait();
 }

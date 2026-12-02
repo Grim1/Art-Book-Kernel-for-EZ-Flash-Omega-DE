@@ -31,7 +31,7 @@ if ($LASTEXITCODE -ne 0) { throw "preview build failed" }
 Remove-Item "$out\scene*" -ErrorAction SilentlyContinue
 $gdbcmds = "$out\dump.gdb"
 $lines = @('set pagination off', 'target remote 127.0.0.1:2345', 'break scene_ready')
-foreach ($n in 1..8) { $lines += 'continue'; $lines += "dump binary memory $($out -replace '\\','/')/scene$n.bin 0x06000000 0x06012C00" }
+foreach ($n in 1..10) { $lines += 'continue'; $lines += "dump binary memory $($out -replace '\\','/')/scene$n.bin 0x06000000 0x06012C00" }
 $lines += 'kill'; $lines += 'quit'
 $lines | Set-Content -Encoding ascii $gdbcmds
 $p = Start-Process "C:\Program Files\mGBA\mGBA.exe" -ArgumentList "-g `"$out\preview.gba`"" -PassThru
