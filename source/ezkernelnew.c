@@ -2228,6 +2228,7 @@ re_showfile:
 	    	{
 					res = Setting_window();
 					page_num = res ? HELP : SD_list;
+					if(!res) goto refind_file;   //settings can change what the list shows
 					goto re_showfile;
 	    	}
 	    	else if(page_num==HELP)//HELP windows
@@ -2706,6 +2707,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 		keysdown  = keysDown();
 		keysup  = keysUp();
 		keys_released = keysUp();
+		key_L = (keysHeld() & KEY_L) ? 1 : 0;   //L held when A is pressed
 
 		if (keysdown & KEY_DOWN) {
 			if (MENU_line < MENU_max) {
@@ -2731,14 +2733,6 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 		else if(keysup & KEY_B)
 		{
 			return 0;
-		}
-		else if(keysdown & KEY_L)
-		{
-			key_L = 1;		
-		}
-		else if(keys_released & KEY_L)
-		{
-			key_L = 0;
 		}
 		else if(keysdown & KEY_A)
 		{
@@ -2875,6 +2869,7 @@ re_show_menu:
 		keysdown  = keysDown();
 		keysup  = keysUp();
 		keys_released = keysUp();
+		key_L = (keysHeld() & KEY_L) ? 1 : 0;   //L held when A is pressed
 
 		if (keysdown & KEY_DOWN) {
 			if (MENU_line < MENU_max) {
@@ -2926,14 +2921,6 @@ re_show_menu:
 				}
 			}
 		}	
-		else if(keysdown & KEY_L)
-		{
-			key_L = 1;		
-		}
-		else if(keys_released & KEY_L)
-		{
-			key_L = 0;
-		}
 		else if(keysdown & KEY_A)
 		{
 			if(MENU_line==1){//check switch
