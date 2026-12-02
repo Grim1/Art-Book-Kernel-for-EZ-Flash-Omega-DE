@@ -5,3 +5,4 @@ build/
 *.d
 *.map
 out/
+tools/ui_preview/test_cover.h

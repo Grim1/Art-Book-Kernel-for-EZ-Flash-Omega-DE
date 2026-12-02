@@ -22,6 +22,7 @@
 #include "GBApatch.h"
 #include "showcht.h"
 #include "helpwindow.h"
+#include "ui_browser.h"
 
 
 
@@ -2172,7 +2173,7 @@ re_showfile:
 	
 	if(page_num==SD_list)
 	{
-		DrawPic((u16*)gImage_SD, 0, 0, 240, 160, 0, 0, 1);	
+		UI_browser_reset();
 	}
 	while(1)
 	{
@@ -2191,7 +2192,7 @@ re_showfile:
 			haveThumbnail = 0;
 			is_GBA = 0;
 			
-			if(updata && gl_show_Thumbnail)
+			if(updata && gl_show_Thumbnail && (page_num!=SD_list))
 			{
 		  	//TCHAR picpath[30];
 	
@@ -2219,7 +2220,11 @@ re_showfile:
 				
 				is_GBA_old = is_GBA;
 			}
-	    if(updata==1){//reshow all
+	    if(page_num==SD_list){
+	    	if(updata) UI_browser_update(show_offset,file_select);
+	    	UI_browser_idle(show_offset,file_select);
+	    }
+	    else if(updata==1){//reshow all
 	    	if(page_num==SD_list)
 	    	{
 	    		//DrawPic((u16*)gImage_SD, 0, 0, 240, 160, 0, 0, 1);	
@@ -2299,10 +2304,7 @@ re_showfile:
 				}
 			}
 			if(continue_MENU) break;
-			if(page_num==SD_list){
-				if(game_folder_total)
-					Filename_loop(shift,show_offset,file_select,short_filename);
-			}
+			
 				
 	    updata=0;
 			scanKeys();
@@ -2387,7 +2389,7 @@ re_showfile:
 	      	file_select = 0;
 	      	show_offset = 0;
 	      	updata=1;
-	      	DrawPic((u16*)gImage_SD, 0, 0, 240, 160, 0, 0, 1);
+	      	UI_browser_reset();
 	      	folder_select=1;
 	    	}
 				page_num = SD_list;	
@@ -2526,7 +2528,7 @@ re_showfile:
 				}
 			}
 				
-			ShowTime(page_num,page_mode);
+			if(page_num!=SD_list) ShowTime(page_num,page_mode);
 		}	//2
 	}
 }
