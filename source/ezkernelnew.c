@@ -2816,6 +2816,83 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 	return 0;
 }
 //---------------------------------------------------------------
+#if PLUGIN_DEBUG
+//---------------------------------------------------------------------------------
+//Diagnostic: verify what was loaded into PSRAM for a plugin launch and write
+///SYSTEM/PLUGDBG.TXT. Runs after loading, right before the reset into the plugin.
+static u32 dbg_crc32_update(u32 crc, const u8 *p, u32 len)
+{
+	u32 i, k;
+	for(i=0;i<len;i++){
+		crc ^= p[i];
+		for(k=0;k<8;k++) crc = (crc >> 1) ^ (0xEDB88320 & (0 - (crc & 1)));
+	}
+	return crc;
+}
+static u32 dbg_crc_file(const TCHAR *path, u32 *size)
+{
+	FIL f;
+	UINT br;
+	u32 crc = 0xFFFFFFFF;
+	*size = 0;
+	if(f_open(&f, path, FA_READ) != FR_OK) return 0;
+	*size = f_size(&f);
+	while(f_read(&f, pReadCache, 0x8000, &br) == FR_OK && br){
+		crc = dbg_crc32_update(crc, pReadCache, br);
+	}
+	f_close(&f);
+	return ~crc;
+}
+static u32 dbg_crc_psram(u32 start, u32 len)
+{
+	u32 crc = 0xFFFFFFFF;
+	SetPSRampage(0);
+	crc = dbg_crc32_update(crc, (const u8*)(PSRAMBase_S98 + start), len);
+	return ~crc;
+}
+static void dbg_hex(FIL *f, const char *label, const u8 *p, u32 len)
+{
+	u32 i;
+	f_printf(f, "%s:", label);
+	for(i=0;i<len;i++){
+		if((i & 15) == 0) f_printf(f, "\n  ");
+		f_printf(f, "%02X ", p[i]);
+	}
+	f_printf(f, "\n");
+}
+void Plugin_debug_log(TCHAR *romname)
+{
+	FIL f;
+	u32 plugsize, romsize, plugcrc, romcrc, rom_start, table;
+	TCHAR rompath[MAX_path_len];
+	u8 buf[0x58];
+
+	plugcrc = dbg_crc_file(plugin, &plugsize);
+	if(strcmp(currentpath, "/") == 0) sprintf(rompath, "/%s", romname);
+	else snprintf(rompath, sizeof(rompath), "%s/%s", currentpath, romname);
+	romcrc = dbg_crc_file(rompath, &romsize);
+	rom_start = (plugsize + 3) & ~3;
+	table = (rom_start + romsize + 0x7fff) & ~0x7fff;
+
+	if(f_open(&f, SYSTEM_FOLDER "/PLUGDBG.TXT", FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return;
+	f_printf(&f, "plugin  %s\n", plugin);
+	f_printf(&f, "rom     %s\n", rompath);
+	f_printf(&f, "plugin size %lu  file crc %08lX  psram crc %08lX\n", plugsize, plugcrc, dbg_crc_psram(0, plugsize));
+	f_printf(&f, "rom    size %lu  file crc %08lX  psram crc %08lX  at %08lX\n", romsize, romcrc, dbg_crc_psram(rom_start, romsize), rom_start);
+	f_printf(&f, "table at %08lX\n", table);
+	SetPSRampage(0);
+	memcpy(buf, (const u8*)(PSRAMBase_S98 + table), sizeof(buf));
+	dbg_hex(&f, "psram table", buf, sizeof(buf));
+	memcpy(buf, (const u8*)PSRAMBase_S98, 0x20);
+	dbg_hex(&f, "psram plugin header", buf, 0x20);
+	memcpy(buf, (const u8*)(PSRAMBase_S98 + 0xB0), 0x10);
+	dbg_hex(&f, "psram plugin 0xB0", buf, 0x10);
+	memcpy(buf, (const u8*)(POGO_ARGS_ADDR), 0x58);
+	dbg_hex(&f, "ewram args 0203FBF8", buf, 0x58);
+	f_close(&f);
+}
+#endif
+//---------------------------------------------------------------------------------
 u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 {
 	u32 res;
@@ -3040,6 +3117,9 @@ re_show_menu:
 			Show_error_num(1);
 			return 0;
 		}
+#if PLUGIN_DEBUG
+		if(is_EMU==EMU_PLUGIN) Plugin_debug_log(pfilename);
+#endif
 		SetRompageWithHardReset(0x200,(is_EMU==EMU_PLUGIN) ? BOOT_PLUGIN : key_L);
 		while(1);
 	}		

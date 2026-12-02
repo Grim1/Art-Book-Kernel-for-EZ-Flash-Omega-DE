@@ -53,6 +53,7 @@
 #define BACKUP_FOLDER       "/BACKUP"
 #define BACKUP_SAVER_FOLDER "/BACKUP/SAVER"
 #define SAVE_BACKUP_COUNT   5
+#define PLUGIN_DEBUG        1   //write /SYSTEM/PLUGDBG.TXT before booting a plugin
 
 #define  DMA_COPY_MODE 0X1
 #define  SET_PARAMETER_MODE  0x2
