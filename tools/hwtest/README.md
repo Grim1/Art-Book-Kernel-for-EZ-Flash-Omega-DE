@@ -44,5 +44,5 @@ Every file is 4 MB. The last 3 MB hold a known pattern, which the ROM tests read
     powershell -File tools\hwtest\run_mgba.ps1 [-Only hwtest_sram,hwtest_flash128] [-Runs 2]
 
 Runs each file in mGBA with gdb, stops when the tests finish and prints the results.
-Expected emulator-only results: "Flash rewrite" WARN (mGBA lets a write set bits back to 1),
-and RTC WARN on every file except hwtest_flash128 (mGBA turns its clock on by game code only).
+Expected: "Flash rewrite" INFO (mGBA and the Omega let a write set bits back to 1),
+and in mGBA an RTC WARN on every file except hwtest_flash128 (mGBA turns its clock on by game code only).

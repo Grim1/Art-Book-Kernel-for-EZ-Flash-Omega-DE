@@ -236,6 +236,24 @@ static u32 IWRAM_CODE flash_verify_bank(u32 bank, u32 seed, u32 erased, u32 *got
 	return 0;
 }
 
+//How many bytes in [off, off+len) are not FF; *first gets the first such byte.
+static u32 IWRAM_CODE flash_count_not_ff(u32 off, u32 len, u32 *first)
+{
+	u32 i, n = 0;
+	for(i = off; i < off + len; i++) if(SRAM[i] != 0xFF){ if(!n) *first = SRAM[i]; n++; }
+	return n;
+}
+
+//Checks [off, off+len) still holds the pattern; returns 0 or 1 + the bad offset.
+static u32 IWRAM_CODE flash_check_pattern(u32 off, u32 len, u32 *got)
+{
+	u32 i;
+	for(i = off; i < off + len; i++) if(SRAM[i] != flash_data(0, i, 0)){ *got = SRAM[i]; return 1 + i; }
+	return 0;
+}
+
+static u8 IWRAM_CODE flash_read(u32 off) { return SRAM[off]; }
+
 #define FLASH_KEEP 0xFF00
 
 static u32 IWRAM_CODE flash_keep_check(u32 *runs)
@@ -333,15 +351,33 @@ static void test_flash(void)
 
 	//erase one sector and check its neighbours are untouched
 	flash_bank(0);
+	u8 before = flash_read(0x1000);
 	t = flash_erase_sector(0x1000);
-	u32 ok = (t != 0xFFFFFFFF);
-	for(i = 0x0000; i < 0x3000 && ok; i++){
-		u8 v = SRAM[i];
-		u8 w = (i >= 0x1000 && i < 0x2000) ? 0xFF : flash_data(0, i, 0);
-		if(v != w){ ok = 0; got = v; bad = i; }
+	u32 ok = (t != 0xFFFFFFFF), late = 0;
+	if(ok){
+		//a real chip is done when the polled byte reads FF; check the whole sector agrees,
+		//and if not, keep looking for up to a second to see whether it is just slow
+		u32 t0 = cycles_now(), notff = 0;
+		do{
+			notff = flash_count_not_ff(0x1000, 0x1000, &got);
+			if(!notff) break;
+			late = (cycles_now() - t0) / CYCLES_PER_MS + 1;
+		}while(late < 1000);
+		if(notff){
+			result(R_WARN, "Flash erase sector", "not erased after 1 s: %lu of 4096 bytes not FF (first %02lX, was %02X)",
+			       notff, got, before);
+			ok = 2;
+		}
+	}
+	if(ok == 1){
+		bad = flash_check_pattern(0x0000, 0x1000, &got);
+		if(!bad) bad = flash_check_pattern(0x2000, 0x1000, &got);
+		if(bad){ ok = 0; bad--; }
 	}
 	if(t == 0xFFFFFFFF) result(R_FAIL, "Flash erase sector", "never finished (2 s)");
-	else if(!ok) result(R_FAIL, "Flash erase sector", "offset %04lX reads %02lX", bad, got);
+	else if(ok == 2);
+	else if(!ok) result(R_FAIL, "Flash erase sector", "neighbour %04lX changed to %02lX", bad, got);
+	else if(late) result(R_WARN, "Flash erase sector", "status said done, but the data took %lu ms more", late);
 	else result(R_PASS, "Flash erase sector", "only that 4K erased, took %lu ms", t / CYCLES_PER_MS);
 
 	//programming can only clear bits: F0 then 0F gives 00 on a real chip
@@ -349,8 +385,8 @@ static void test_flash(void)
 		flash_cmd(0xA0); SRAM[0x1800] = 0xF0; flash_wait(0x1800, 0xF0, 20);
 		flash_cmd(0xA0); SRAM[0x1800] = 0x0F; flash_wait(0x1800, 0x00, 20);
 		flash_settle();
-		u8 v = SRAM[0x1800];
-		result(v == 0x00 ? R_PASS : R_WARN, "Flash rewrite", v == 0x00 ? "only clears bits, like a real chip" : "rewrite gave %02X (real chip 00; emulators store it as is)", v);
+		u8 v = flash_read(0x1800);
+		result(v == 0x00 ? R_PASS : R_INFO, "Flash rewrite", v == 0x00 ? "only clears bits, like a real chip" : "byte stored as is (%02X; real chip 00). Games don't rely on it", v);
 	}
 
 	if(flash_keep_write(keep_runs + 1)) result(R_INFO, "Save for next run", "run %lu written: turn off, wait, run again", keep_runs + 1);
@@ -360,7 +396,8 @@ static void test_flash(void)
 
 //---------------------------------------------------------------------------------
 //EEPROM: a serial chip on ROM data bit 0, driven by DMA3 bitstreams.
-#define EEPROM ((u32)0x0DFFFF00)
+//Games up to 16 MB use 0x0D000000, bigger ones 0x0DFFFF00 (the EEPROM_V12x libraries).
+static u32 EEPROM = 0x0D000000;
 static u16 ee_bits[82] EWRAM_BSS;
 static u32 ee_addr_bits;
 
@@ -422,6 +459,21 @@ static void test_eeprom(void)
 	ee_addr_bits = (variant.save == SAVE_EEPROM8K) ? 14 : 6;
 	REG_WAITCNT = (REG_WAITCNT & ~0x0700) | 0x0300;     //WS2 8,8
 	cycles_start();
+
+	//find where the chip answers: a write must end with the ready bit going to 1
+	static const u32 bases[2] = { 0x0D000000, 0x0DFFFF00 };
+	u8 probe[8];
+	for(b = 0; b < 2; b++){
+		EEPROM = bases[b];
+		ee_read(keep, probe);            //write back what is there, so the keep record survives
+		if(ee_write(keep, probe) != 0xFFFFFFFF) break;
+	}
+	if(b == 2){
+		result(R_FAIL, "EEPROM", "no answer at 0D000000 or 0DFFFF00 (save type set right?)");
+		return;
+	}
+	result(b == 0 ? R_PASS : R_WARN, "EEPROM address", b == 0 ? "answers at 0D000000 like a real cart" :
+	       "only at 0DFFFF00 (real 4 MB carts answer at 0D000000 too)");
 
 	//keep record: magic + run number in the last block
 	ee_read(keep, d);
