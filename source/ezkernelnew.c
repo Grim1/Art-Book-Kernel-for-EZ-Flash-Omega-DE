@@ -24,8 +24,6 @@
 #include "helpwindow.h"
 
 
-#include "jagoombacolor.h"
-#include "pocketnes.h"
 
 
 
@@ -1544,23 +1542,12 @@ u32 IWRAM_CODE LoadEMU2PSRAM(TCHAR *filename,u32 is_EMU)
 	u32 rom_start_address=0;
 	switch(is_EMU)
 	{
-		case 1://gbc
-		case 2://gb	
-			dmaCopy((void*)jagoombacolor_gba,pReadCache, jagoombacolor_gba_size);
-			dmaCopy((void*)pReadCache,PSRAMBase_S98, jagoombacolor_gba_size);
-			rom_start_address = jagoombacolor_gba_size;
-			break;
-		case 3://nes
-			dmaCopy((void*)pocketnes_gba,pReadCache, pocketnes_gba_size);
-			dmaCopy((void*)pReadCache,PSRAMBase_S98, pocketnes_gba_size);
-			rom_start_address = pocketnes_gba_size+0x30;
-			break;
 		case EMU_PLUGIN:
 			res = Load_plugin2PSRAM(&rom_start_address);
 			if(res) return res;
 			break;
 		default:
-			break;	
+			return 1;//no built-in emulators: only plugins
 	}
 	
 	res = f_open(&gfile, filename, FA_READ);
@@ -1568,20 +1555,6 @@ u32 IWRAM_CODE LoadEMU2PSRAM(TCHAR *filename,u32 is_EMU)
 	{
 		filesize = f_size(&gfile);	
 		
-		if(is_EMU==3){//nes pocketnes_2013_07_01
-			*(vu32*)pReadCache = 0x45564153;
-			*((vu32*)pReadCache+1) = 0x0;
-			dmaCopy((void*)pReadCache,PSRAMBase_S98 + rom_start_address -0x30, 0x8);				
-			*(vu32*)pReadCache = filesize;
-			dmaCopy((void*)pReadCache,PSRAMBase_S98 + rom_start_address -0x10, 0x4);
-			
-			*(vu32*)pReadCache = 0x709346c0;//usr rtc
-			dmaCopy((void*)pReadCache,PSRAMBase_S98 + 0x1EA0, 0x4);	
-			
-		}
-		else{
-			//use rtc, have been modify			
-		}
 
 			
 		Clear(60,160-15,120,15,gl_color_cheat_black,1);	
@@ -1772,28 +1745,9 @@ u32 Check_file_type(TCHAR *pfilename)
 		if(f_stat(plugin, NULL) == FR_OK) return EMU_PLUGIN;
 	}
 	plugin[0] = 0;
-	u32 strlen8 = strlen(pfilename) ;
-	//u32 is_EMU;
-	if(!strcasecmp(&(pfilename[strlen8-3]), "gba"))
-	{
+	if(ext && !strcasecmp(ext+1, "gba"))
 		return 0;
-	}	
-	else if(!strcasecmp(&(pfilename[strlen8-3]), "gbc"))
-	{
-    return 1;
-	}
-	else if(!strcasecmp(&(pfilename[strlen8-2]), "gb"))
-	{
-    return 2;
-	}
-	else if(!strcasecmp(&(pfilename[strlen8-3]), "nes"))
-	{
-    return 3;
-	}
-	else 
-	{
-		return 0xff;
-	}	
+	return 0xff;
 }
 //---------------------------------------------------------------------------------
 void Show_error_num(u8 error_num)
