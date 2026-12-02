@@ -57,6 +57,7 @@ char* gl_START_help;
 char* gl_SELECT_help;
 char* gl_L_A_help;
 char* gl_LSTART_help;
+char* gl_RIGHT_help;
 char* gl_online_manual;
 
 char* gl_no_game_played;
@@ -153,10 +154,11 @@ const char zh_use_engine[]="快速补丁引擎";
 
 const char zh_recently_play[]="最近游戏列表";
 
-const char zh_START_help[]="打开最近游戏列表";
-const char zh_SELECT_help[]="缩略图开关";
+const char zh_START_help[]="菜单: 收藏, 最近游戏等";
+const char zh_SELECT_help[]="添加/移除收藏";
 const char zh_L_A_help[]="冷启动";
-const char zh_LSTART_help[]="删除文件";
+const char zh_LSTART_help[]="按字母跳转";
+const char zh_RIGHT_help[]="游戏详情";
 const char zh_online_manual[]="  在线说明书";
 
 const char zh_no_game_played[]="还没玩过游戏";
@@ -265,10 +267,11 @@ const char en_use_engine[]="FAST PATCH ENGINE";
 
 const char en_recently_play[]="RECENT PLAYED";
 
-const char en_START_help[]="Open recently played list";
-const char en_SELECT_help[]="Thumbnail toggle";
+const char en_START_help[]="Menu: favorites, recent..";
+const char en_SELECT_help[]="Add/remove favorite";
 const char en_L_A_help[]="Multiboot";
-const char en_LSTART_help[]="Delete file";
+const char en_LSTART_help[]="Jump by letter";
+const char en_RIGHT_help[]="Game details";
 const char en_online_manual[]="Online manual";
 
 const char en_no_game_played[]="No game played yet";
@@ -381,6 +384,7 @@ void LoadChinese(void)
 	gl_SELECT_help = (char*)zh_SELECT_help;
 	gl_L_A_help = (char*)zh_L_A_help;
 	gl_LSTART_help = (char*)zh_LSTART_help;
+	gl_RIGHT_help = (char*)zh_RIGHT_help;
 	gl_online_manual = (char*)zh_online_manual;
 	
 	gl_no_game_played = (char*)zh_no_game_played;
@@ -481,6 +485,7 @@ void LoadEnglish(void)
 	gl_SELECT_help = (char*)en_SELECT_help;
 	gl_L_A_help = (char*)en_L_A_help;
 	gl_LSTART_help = (char*)en_LSTART_help;
+	gl_RIGHT_help = (char*)en_RIGHT_help;
 	gl_online_manual = (char*)en_online_manual;
 	
 	gl_no_game_played = (char*)en_no_game_played;

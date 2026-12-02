@@ -13,14 +13,19 @@
 #include "ezkernel.h"
 #include "ui_browser.h"
 #include "test_cover.h"
+#include "lang.h"
+#include "helpwindow.h"
+#include "draw.h"
 
-#define SCENES 10     //must match build_preview.ps1
+#define SCENES 15     //must match build_preview.ps1
 
 u8 pReadCache[MAX_pReadCache_size] EWRAM_BSS;
 FM_FILE_FS pFilename_buffer[MAX_files] EWRAM_BSS;
 FM_Folder_FS pFolder[MAX_folder] EWRAM_BSS;
 TCHAR currentpath[MAX_path_len] = "/GBA";
 u32 game_total_SD;
+FM_NOR_FS pNorFS[MAX_NOR] EWRAM_BSS;
+u32 game_total_NOR;
 u32 folder_total;
 
 static const char *folders[] = { "Hacks", "Homebrew" };
@@ -132,6 +137,19 @@ void rtc_enable(void) {}
 void rtc_disenable(void) {}
 int rtc_gettime(u8 *data) { data[0] = 0x21; data[1] = 0x47; data[2] = 0; return 0; }
 void wait_btn(void) {}
+int rtc_get(u8 *data) { static const u8 t[7] = { 0x26, 0x12, 0x02, 0x03, 0x21, 0x47, 0x00 }; memcpy(data, t, 7); return 0; }
+void rtc_set(u8 *data) { (void)data; }
+
+//--- settings pages: stored settings and the globals ezkernelnew.c keeps -----
+u16 gl_select_lang, gl_engine_sel, gl_show_Thumbnail, gl_ingame_RTC_open_status, gl_auto_save_sel,
+	gl_ModeB_init, gl_led_open_sel = 1, gl_Breathing_R, gl_Breathing_G = 1, gl_Breathing_B, gl_SD_R, gl_SD_G, gl_SD_B = 1;
+u16 Read_SET_info(u32 offset) { (void)offset; return 0; }
+void Save_SET_info(u16 *SET_info_buffer, u32 buffersize) { (void)SET_info_buffer; (void)buffersize; }
+u16 Read_FPGA_ver(void) { return 0xA006; }
+void Set_LED_control(u16 status) { (void)status; }
+void delay(u32 R0) { (void)R0; }
+void CheckSwitch(void) {}
+void CheckLanguage(void) {}
 
 //--- scripted buttons --------------------------------------------------------
 //Each step: wait `frames` scanKeys() calls with no button, take scene `snap`
@@ -176,6 +194,9 @@ static void run(u32 offset, u32 select, u32 frames)
 static const step menu_script[] = { { 4, 6, KEY_DOWN }, { 2, 0, KEY_B } };
 static const step fav_script[]  = { { 12, 7, KEY_DOWN }, { 2, 0, KEY_B } };
 static const step recent_script[] = { { 12, 8, KEY_B } };
+static const step set_script[]  = { { 12, 13, KEY_L } };
+static const step set2_script[] = { { 12, 14, KEY_L } };
+static const step help_script[] = { { 12, 15, KEY_L } };
 static const step details_script[] = { { 12, 9, KEY_START }, { 2, 10, KEY_B } };
 
 int main(void)
@@ -184,6 +205,7 @@ int main(void)
 	irqInit();
 	irqEnable(IRQ_VBLANK);
 	SetMode(MODE_3 | BG2_ENABLE);
+	LoadEnglish();
 
 	folder_total = 2;
 	for(i = 0; i < folder_total; i++) strcpy(pFolder[i].filename, folders[i]);
@@ -216,5 +238,33 @@ int main(void)
 	off = 0; sel = 4;                //details of Golden Sun, then its description
 	run_script(details_script);
 	UI_details(&off, &sel);
+
+	//launch menu over the browser (rows as Show_MENU draws them, English strings)
+	UI_browser_reset();
+	run(0, 4, 20);
+	static const char *rows[] = { "CLEAN BOOT", "BOOT WITH ADDON", "WRITE TO NOR CLEAN", "WRITE TO NOR ADDON", "SAVE TYPE", "CHEAT(0)" };
+	UI_menu_frame("Golden Sun.gba");
+	for(i = 0; i < 6; i++)
+		UI_menu_row(i, rows[i], i == 4 ? "<  AUTO  >" : 0, i == 0 ? RGB(31,19,6) : (i == 5 ? RGB(12,12,16) : RGB(31,31,31)), i == 0);
+	scene_ready(11);
+
+	//NOR list
+	static const char *nor[] = { "Golden Sun.gba", "Metroid Fusion.gba", "Wario Land 4.gba" };
+	game_total_NOR = 3;
+	for(i = 0; i < 3; i++){
+		strcpy(pNorFS[i].filename, nor[i]);
+		pNorFS[i].filesize = 8 << 20;
+	}
+	memcpy(pNorFS[0].gamename + 12, "AGSE", 4);
+	UI_browser_mode(1);
+	run(0, 0, 30); scene_ready(12);
+
+	//settings and help pages: the themed image.bin is appended at 0x08100000
+	DrawPic((u16*)gImage_SET, 0, 0, 240, 160, 0, 0, 1);
+	run_script(set_script); Setting_window();
+	DrawPic((u16*)gImage_SET2, 0, 0, 240, 160, 0, 0, 1);
+	run_script(set2_script); Setting_window2();
+	DrawPic((u16*)gImage_HELP, 0, 0, 240, 160, 0, 0, 1);
+	run_script(help_script); Show_help_window();
 	while(1) VBlankIntrWait();
 }

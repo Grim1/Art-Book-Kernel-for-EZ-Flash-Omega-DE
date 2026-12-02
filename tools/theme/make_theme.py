@@ -16,14 +16,16 @@ BASE = 0x08100000
 W, H = 240, 160
 
 # image.bin addresses (ez_define.h)
-SCREENS = {  # name: (address, active tab)
-    "SD": (0x08117890, 0),
-    "NOR": (0x0812A490, 1),
-    "SET": (0x0813D090, 2),
-    "SET2": (0x0814FC90, 3),
-    "HELP": (0x08162890, 4),
-    "RECENTLY": (0x08175490, None),
+SCREENS = {  # name: (address, active tab, title, rows that start a new setting)
+    "SD": (0x08117890, 0, "SD CARD", ()),
+    "NOR": (0x0812A490, 1, "NOR FLASH", ()),
+    "SET": (0x0813D090, 2, "SETTINGS", (1, 3, 4, 5, 6, 7)),
+    "SET2": (0x0814FC90, 3, "SETTINGS", (1, 2, 3, 4, 5)),
+    "HELP": (0x08162890, 4, "HELP", ()),
+    "RECENTLY": (0x08175490, None, "", ()),
 }
+# settings rows: text at y = ROW_Y0 + ROW_H * n (setwindow.c y_offset / line_x)
+ROW_Y0, ROW_H = 24, 17
 NOTFOUND = (0x08188090, 120, 80)
 MENU = (0x0818D610, 128, 110)
 COLORS = 0x08194410
@@ -48,7 +50,7 @@ COLOR_TABLE = {
     0x0E: C_ACCENT,       # gl_color_selected (selected entry text)
     0x10: (6, 28, 10),    # gl_color_cheat_count
     0x12: (31, 8, 6),     # gl_color_NORFULL
-    0x14: C_SEL_BG,       # gl_color_btn_clean
+    0x14: (20, 11, 2),    # gl_color_btn_clean (selected button, edit cursor)
 }
 
 TAB_W, TAB_Y, TAB_H = 20, 1, 17
@@ -83,10 +85,35 @@ def read_image(img, addr, w, h):
     return list(struct.unpack(f"<{w * h}H", img[o:o + w * h * 2]))
 
 
+def load_font():
+    """ASCII glyphs from source/asc126.h: 12 rows of 8 pixels per character."""
+    root = Path(__file__).resolve().parent.parent.parent
+    text = (root / "source" / "asc126.h").read_bytes().decode("latin-1")
+    body = text[text.index("{") + 1:text.index("}")]
+    return [int(v, 16) for v in body.split(",") if v.strip()]
+
+
+FONT = None
+
+
+def draw_text(cv, x, y, text, c):
+    global FONT
+    if FONT is None:
+        FONT = load_font()
+    v = c555(c)
+    for ch in text:
+        for row in range(12):
+            bits = FONT[ord(ch) * 12 + row]
+            for b in range(8):
+                if bits & (0x80 >> b) and 0 <= x + b < cv.w and 0 <= y + row < cv.h:
+                    cv.px[(y + row) * cv.w + x + b] = v
+        x += 6
+
+
 def tab_icon(img, tab):
     """The bright version of a tab icon, from the screen where that tab is active,
     with its old square background made transparent (None)."""
-    addr = next(a for a, t in SCREENS.values() if t == tab)
+    addr = next(v[0] for v in SCREENS.values() if v[1] == tab)
     px = read_image(img, addr, W, H)
     x0 = tab * TAB_W + 1
     cells = [[px[(TAB_Y + y) * W + x0 + x] for x in range(TAB_W - 2)] for y in range(TAB_H)]
@@ -105,10 +132,15 @@ def dim(v, f=0.45):
     return c555((int(r * f), int(g * f), int(b * f)))
 
 
-def screen(img, active):
+def screen(img, active, title, rows):
     cv = Canvas(W, H, C_BG)
     cv.fill(0, 0, W, HEADER_H - 1, C_HEADER)
     cv.fill(0, HEADER_H - 1, W, 1, C_LINE)
+    for n in rows:
+        cv.fill(0, ROW_Y0 + ROW_H * n - 3, W, 1, C_LINE)
+    if title:
+        cv.fill(106, 5, 2, 7, C_ACCENT)
+        draw_text(cv, 112, 3, title, (27, 27, 28))
     if active is None:
         return cv
     for tab in range(5):
@@ -176,8 +208,8 @@ def main():
 
     orig = src.read_bytes()
     img = bytearray(orig)
-    canvases = {name: screen(orig, tab) for name, (addr, tab) in SCREENS.items()}
-    for name, (addr, _) in SCREENS.items():
+    canvases = {name: screen(orig, tab, title, rows) for name, (addr, tab, title, rows) in SCREENS.items()}
+    for name, (addr, *_) in SCREENS.items():
         put(img, addr, canvases[name].bytes())
     canvases["MENU"] = menu_box()
     put(img, MENU[0], canvases["MENU"].bytes())

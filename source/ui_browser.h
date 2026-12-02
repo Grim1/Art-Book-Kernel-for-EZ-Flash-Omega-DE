@@ -26,6 +26,8 @@ extern char UI_launch_path[512];
 //Start menu choices
 enum { UI_PICK_NONE, UI_PICK_FAV, UI_PICK_RECENT, UI_PICK_NOR, UI_PICK_SET, UI_PICK_DELETE };
 
+//0: the list shows the SD card, 1: the games in NOR flash.
+void UI_browser_mode(u32 nor);
 //Mark the screen as needing a full redraw (call when entering the SD list).
 void UI_browser_reset(void);
 //Draw what changed since the last call.
@@ -58,5 +60,9 @@ u32 UI_details(u32 *show_offset, u32 *file_select);
 #define SESSION_MAX_SEC   (6 * 3600)
 //Call once at boot, after the SD card is mounted.
 void UI_session_finish(void);
+
+//Launch menu side panel: frame with the game name and button hint, then one row per entry.
+void UI_menu_frame(const char *name);
+void UI_menu_row(u32 line, const char *label, const char *value, u16 color, u32 selected);
 
 #endif

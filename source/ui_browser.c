@@ -20,6 +20,8 @@ extern TCHAR currentpath[MAX_path_len];
 extern u32 game_total_SD;
 extern u32 folder_total;
 extern const unsigned char ASC_DATA[];
+extern u32 game_total_NOR;
+extern char *gl_menu_btn;
 
 //---------------------------------------------------------------------------------
 //Layout
@@ -85,6 +87,7 @@ static const char *col_base;
 static u32 col_stride;
 static u32 col_count;
 static const char *col_title;
+static u32 nor_mode;          //list shows the games in NOR flash
 
 static const u16 card_colors[] = {
 	RGB(18,5,6),  RGB(5,10,20), RGB(4,14,9),  RGB(17,10,3),
@@ -188,7 +191,9 @@ static void ui_big_char(char ch, int x, int y, u16 c)
 //Items
 static u32 ui_total(void)
 {
-	return col_base ? col_count : folder_total + game_total_SD;
+	if(col_base) return col_count;
+	if(nor_mode) return game_total_NOR;
+	return folder_total + game_total_SD;
 }
 
 static const char *ui_col_path(u32 idx)
@@ -202,6 +207,10 @@ static const char *ui_item_name(u32 idx, u32 *is_folder)
 		const char *p = strrchr(ui_col_path(idx), '/');
 		*is_folder = 0;
 		return p ? p + 1 : ui_col_path(idx);
+	}
+	if(nor_mode){
+		*is_folder = 0;
+		return pNorFS[idx].filename;
 	}
 	if(idx < folder_total){
 		*is_folder = 1;
@@ -221,7 +230,8 @@ static void ui_item_path(u32 idx, char *out, u32 outsize)
 		return;
 	}
 	const char *name = ui_item_name(idx, &is_folder);
-	if(!strcmp(currentpath, "/")) snprintf(out, outsize, "/%s", name);
+	if(nor_mode) snprintf(out, outsize, "NOR:/%s", name);
+	else if(!strcmp(currentpath, "/")) snprintf(out, outsize, "/%s", name);
 	else snprintf(out, outsize, "%s/%s", currentpath, name);
 }
 
@@ -435,6 +445,7 @@ static void ui_draw_header(void)
 	ui_fill(0, HEADER_H - 1, SCR_W, 1, C_LINE);
 	const char *p = strrchr(currentpath, '/');
 	if(col_base) strcpy(title, col_title);
+	else if(nor_mode) strcpy(title, "NOR FLASH");
 	else if(!p || !p[1]) strcpy(title, "SD CARD");
 	else{
 		strncpy(title, p + 1, sizeof(title) - 1);
@@ -517,6 +528,8 @@ static void ui_draw_info(u32 idx)
 		memcpy(msg, path, len);
 		msg[len] = 0;
 	}
+	else if(nor_mode)
+		sprintf(msg, "NOR  %lu MB", (pNorFS[idx].filesize + 0xFFFFF) >> 20);
 	else{
 		u32 size = pFilename_buffer[idx - folder_total].filesize;
 		const char *ext = ui_ext(name);
@@ -598,7 +611,17 @@ static u32 ui_show_cover_at(u32 idx, int cx, int top, char code[5])
 	ui_display_name(name, is_folder, disp, sizeof(disp));
 	ui_item_path(idx, path, sizeof(path));
 
-	if(!is_folder && ui_is_gba(name) && ui_game_code(path, code)){
+	u32 have_code;
+	if(nor_mode){
+		u32 i;
+		memcpy(code, pNorFS[idx].gamename + 12, 4);
+		code[4] = 0;
+		have_code = 1;
+		for(i = 0; i < 4; i++)
+			if(!((code[i] >= 'A' && code[i] <= 'Z') || (code[i] >= '0' && code[i] <= '9'))) have_code = 0;
+	}
+	else have_code = !is_folder && ui_is_gba(name) && ui_game_code(path, code);
+	if(have_code){
 		if(ui_load_cover(code, &w, &h)){
 			int x = cx - w / 2;
 			int y = top + (UI_COVER_MAX_H - h) / 2;
@@ -653,6 +676,14 @@ static void ui_draw_clock(void)
 }
 
 //---------------------------------------------------------------------------------
+void UI_browser_mode(u32 nor)
+{
+	if(nor != nor_mode){
+		nor_mode = nor;
+		ui_valid = 0;
+	}
+}
+
 void UI_browser_reset(void)
 {
 	ui_valid = 0;
@@ -1177,7 +1208,7 @@ u32 UI_details(u32 *show_offset, u32 *file_select)
 	int rec_index;
 	char title[100];
 
-	if(idx < folder_total || idx >= total) return 0;
+	if(nor_mode || idx < folder_total || idx >= total) return 0;
 	ui_fill(0, 0, SCR_W, HEADER_H - 1, C_HEADER);
 	ui_fill(0, HEADER_H - 1, SCR_W, 1, C_LINE);
 	ui_fill(4, 4, 2, 7, C_ACCENT);
@@ -1232,5 +1263,37 @@ u32 UI_details(u32 *show_offset, u32 *file_select)
 			ui_set_index(idx, show_offset, file_select);
 			return 0;
 		}
+	}
+}
+
+//---------------------------------------------------------------------------------
+//Launch menu (A on a game): a side panel over the right of the browser.
+#define MENU_X        98
+#define MENU_ROW_Y    52
+#define MENU_ROW_H    15
+
+void UI_menu_frame(const char *name)
+{
+	char disp[100];
+	ui_fill(MENU_X - 1, HEADER_H, 1, SCR_H - HEADER_H, C_LINE);
+	ui_fill(MENU_X, HEADER_H, SCR_W - MENU_X, SCR_H - HEADER_H, C_PANEL);
+	ui_fill(MENU_X, HEADER_H, 2, MENU_ROW_Y - HEADER_H - 6, C_ACCENT);
+	ui_display_name(name, 0, disp, sizeof(disp));
+	ui_wrap(disp, MENU_X + 7, HEADER_H + 4, SCR_W - MENU_X - 10, 2, 13, C_SEL_TEXT, C_SHADOW);
+	ui_fill(MENU_X, MENU_ROW_Y - 5, SCR_W - MENU_X, 1, C_LINE);
+	ui_fill(MENU_X, D_FOOTER_Y, SCR_W - MENU_X, SCR_H - D_FOOTER_Y, C_HEADER);
+	ui_text(gl_menu_btn, MENU_X + 5, D_FOOTER_Y + 1, SCR_W - MENU_X - 6, C_DIM);
+}
+
+void UI_menu_row(u32 line, const char *label, const char *value, u16 color, u32 selected)
+{
+	int y = MENU_ROW_Y + line * MENU_ROW_H;
+	ui_fill(MENU_X + 2, y - 2, SCR_W - MENU_X - 4, MENU_ROW_H, selected ? C_SEL_BG : C_PANEL);
+	if(selected) ui_fill(MENU_X + 2, y - 2, 2, MENU_ROW_H, C_ACCENT);
+	u16 c = selected ? C_SEL_TEXT : color;
+	ui_text(label, MENU_X + 8, y, SCR_W - MENU_X - 12, c);
+	if(value){
+		u32 w = strlen(value) * 6;
+		ui_text(value, SCR_W - 6 - w, y, w + 2, selected ? C_ACCENT : c);
 	}
 }

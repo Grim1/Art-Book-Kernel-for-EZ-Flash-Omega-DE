@@ -148,11 +148,11 @@ u32 Setting_window(void)
 		{	
 			//
 			sprintf(msg,"%s",gl_time);
-			DrawHZText12(msg,0,set_offset,y_offset,gl_color_selected,1);	
+			DrawHZText12(msg,0,set_offset,y_offset,RGB(16,16,20),1);	
 
 			//
 			sprintf(msg,"%s",gl_addon);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x,gl_color_selected,1);	
+			DrawHZText12(msg,0,set_offset,y_offset+line_x,RGB(16,16,20),1);	
 			
 				Draw_select_icon(x_offset,y_offset+line_x,v_reset);
 				sprintf(msg,"%s",gl_reset);
@@ -172,7 +172,7 @@ u32 Setting_window(void)
 			
 			//					
 			sprintf(msg,"%s",gl_language);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*3,gl_color_selected,1);			
+			DrawHZText12(msg,0,set_offset,y_offset+line_x*3,RGB(16,16,20),1);			
 				Draw_select_icon(x_offset,y_offset+line_x*3,(language_sel == 0x0));
 				Draw_select_icon(x_offset+12*6,y_offset+line_x*3,(language_sel == 0x1));	
 				sprintf(msg,"%s",gl_en_lang);
@@ -183,7 +183,7 @@ u32 Setting_window(void)
 			//
 			VBlankIntrWait();			
 			sprintf(msg,"%s",gl_engine);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*4,gl_color_selected,1);
+			DrawHZText12(msg,0,set_offset,y_offset+line_x*4,RGB(16,16,20),1);
 				Draw_select_icon(x_offset,y_offset+line_x*4,(engine_sel == 0x1));
 				sprintf(msg,"%s",gl_use_engine);
 				DrawHZText12(msg,0,x_offset+15,y_offset+line_x*4,(engine_pos==0)?gl_color_selected:gl_color_text,1);	
@@ -193,22 +193,22 @@ u32 Setting_window(void)
 			ClearWithBG((u16*)gImage_SET,set_offset, y_offset+line_x*6, 9*6, 13, 1);
 			if( (v_rts==1) && (v_cheat == 0)  && (v_reset == 0)  && (v_sleep == 0)  ) {
 				sprintf(msg,"%s"," SAVE KEY");					
-				DrawHZText12(msg,0,set_offset,y_offset+line_x*5,gl_color_selected,1);	
+				DrawHZText12(msg,0,set_offset,y_offset+line_x*5,RGB(16,16,20),1);	
 				
 				sprintf(msg,"%s"," LOAD KEY");
-				DrawHZText12(msg,0,set_offset,y_offset+line_x*6,gl_color_selected,1);	
+				DrawHZText12(msg,0,set_offset,y_offset+line_x*6,RGB(16,16,20),1);	
 			}
 			else{						
 				sprintf(msg,"%s",gl_hot_key);
-				DrawHZText12(msg,0,set_offset,y_offset+line_x*5,gl_color_selected,1);	
+				DrawHZText12(msg,0,set_offset,y_offset+line_x*5,RGB(16,16,20),1);	
 				
 				sprintf(msg,"%s",gl_hot_key2);
-				DrawHZText12(msg,0,set_offset,y_offset+line_x*6,gl_color_selected,1);		
+				DrawHZText12(msg,0,set_offset,y_offset+line_x*6,RGB(16,16,20),1);		
 			}
 
 			//RTC
 			sprintf(msg,"%s",gl_ingameRTC);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*7,gl_color_selected,1);			
+			DrawHZText12(msg,0,set_offset,y_offset+line_x*7,RGB(16,16,20),1);			
 				Draw_select_icon(x_offset,y_offset+line_x*7,(gl_ingame_RTC_open_status == 0x1));
 				//sprintf(msg,"%s",gl_offRTC_powersave);
 				ClearWithBG((u16*)gImage_SET,x_offset+15, y_offset+line_x*7, 6*6, 13, 1);

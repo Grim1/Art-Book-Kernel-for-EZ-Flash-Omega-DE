@@ -659,8 +659,7 @@ void Show_MENU_btn()
 void Show_MENU(u32 menu_select,PAGE_NUM page,u32 havecht,u32 Save_num,u32 is_menu,u32 firstgame)
 {
 	int line;
-	u32 y_offset= 30;
-	u16 name_color;
+		u16 name_color;
 	char msg[30];
 	
 	u32 linemax;// = (page==NOR_list)?3:(5+havecht);
@@ -713,16 +712,16 @@ void Show_MENU(u32 menu_select,PAGE_NUM page,u32 havecht,u32 Save_num,u32 is_men
 		}
 
 		if(page==NOR_list)
-			DrawHZText12(gl_nor_op[line], 32, 60, y_offset + line*14, name_color,1);
+			UI_menu_row(line, gl_nor_op[line], 0, name_color, line==menu_select);
 		else
 		{
 			if(line == 5)//cheat
 			{
 				sprintf(msg,"%s(%ld)",gl_rom_menu[line],gl_cheat_count);
-				DrawHZText12(msg, 32, 60, y_offset + line*14, name_color,1);
+				UI_menu_row(line, msg, 0, name_color, line==menu_select);
 			}
 			else{
-				DrawHZText12(gl_rom_menu[line], 32, 60, y_offset + line*14, name_color,1);
+				if(line != 4) UI_menu_row(line, gl_rom_menu[line], 0, name_color, line==menu_select);
 							
 				if(line == 4)//save tpye
 				{				
@@ -745,7 +744,7 @@ void Show_MENU(u32 menu_select,PAGE_NUM page,u32 havecht,u32 Save_num,u32 is_men
 						
 					}
 					//ClearWithBG((u16*)gImage_MENU -64,60+60, y_offset + line*14, 10*6, 13, 1);
-					DrawHZText12(msg, 32, 60+54, y_offset + line*14, name_color,1);					
+					UI_menu_row(line, gl_rom_menu[line], msg, name_color, line==menu_select);					
 				}
 			}
 		}
@@ -2110,7 +2109,7 @@ re_showfile:
   u32 key_L=0;
 	setRepeat(5,1);
 	
-	if(page_num==SD_list)
+	if((page_num==SD_list) || (page_num==NOR_list))
 	{
 		UI_browser_reset();
 	}
@@ -2131,7 +2130,7 @@ re_showfile:
 			haveThumbnail = 0;
 			is_GBA = 0;
 			
-			if(updata && gl_show_Thumbnail && (page_num!=SD_list))
+			if(updata && gl_show_Thumbnail && (page_num!=SD_list) && (page_num!=NOR_list))
 			{
 		  	//TCHAR picpath[30];
 	
@@ -2159,7 +2158,8 @@ re_showfile:
 				
 				is_GBA_old = is_GBA;
 			}
-	    if(page_num==SD_list){
+	    if((page_num==SD_list) || (page_num==NOR_list)){
+	    	UI_browser_mode(page_num==NOR_list);
 	    	if(updata) UI_browser_update(show_offset,file_select);
 	    	UI_browser_idle(show_offset,file_select);
 	    }
@@ -2498,7 +2498,7 @@ re_showfile:
 				}
 			}
 				
-			if(page_num!=SD_list) ShowTime(page_num,page_mode);
+			if((page_num!=SD_list) && (page_num!=NOR_list)) ShowTime(page_num,page_mode);
 		}	//2
 	}
 }
@@ -2650,8 +2650,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 	else{
 		MENU_max = 2;		
 	}
-	DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic		
-	Show_MENU_btn();			
+	UI_menu_frame(pNorFS[show_offset+file_select].filename);			
 	while(1)//3
 	{
 		if(re_menu)
@@ -2736,7 +2735,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 				return 0;			
 			}
 		}
-		ShowTime(NOR_list,0);
+		
 	}	//3
 	
 	return 0;
@@ -2801,8 +2800,7 @@ u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 	}
 		
 re_show_menu:
-	DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic		
-	Show_MENU_btn();			
+	UI_menu_frame(pfilename);			
 	while(1)//3
 	{
 		if(re_menu)
@@ -2853,8 +2851,7 @@ re_show_menu:
 				if(Save_num){
 					Save_num--;
 					re_menu=1;
-					DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic
-					Show_MENU_btn();
+					
 				}
 			}
 		}
@@ -2864,8 +2861,7 @@ re_show_menu:
 				if(Save_num<5){
 					Save_num++;	
 					re_menu=1;
-					DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic
-					Show_MENU_btn();
+					
 				}
 			}
 		}	
@@ -2900,7 +2896,7 @@ re_show_menu:
 			}
 			
 		}
-		ShowTime(SD_list,0);
+		
 	}	//3
 
 	Clear(0, 0, 240, 160, gl_color_cheat_black, 1);

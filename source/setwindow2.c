@@ -118,13 +118,13 @@ u32 Setting_window2(void)
 			//
 			VBlankIntrWait();			
 			sprintf(msg,"%s",gl_save);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*0,gl_color_selected,1);
+			DrawHZText12(msg,0,set_offset,y_offset+line_x*0,RGB(16,16,20),1);
 			Draw_select_icon(x_offset,y_offset+line_x*0,(auto_save_sel == 0x1));
 			sprintf(msg,"%s",gl_auto_save);
 			DrawHZText12(msg,0,x_offset+15,y_offset+line_x*0,(auto_save_pos==0)?gl_color_selected:gl_color_text,1);	
 
 			sprintf(msg,"%s",gl_modeB_INITstr);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*1,gl_color_selected,1);
+			DrawHZText12(msg,0,set_offset,y_offset+line_x*1,RGB(16,16,20),1);
 			
 				Draw_select_icon(x_offset,y_offset+line_x*1,(ModeB_INIT == 0x0));
 				sprintf(msg,"%s",gl_modeB_RUMBLE);
@@ -139,14 +139,14 @@ u32 Setting_window2(void)
 				DrawHZText12(msg,0,x_offset+17*6+15,y_offset+line_x*1,(ModeB_pos==2)?gl_color_selected:gl_color_text,1);	
 												
 			sprintf(msg,"%s",gl_led);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*2,gl_color_selected,1);
+			DrawHZText12(msg,0,set_offset,y_offset+line_x*2,RGB(16,16,20),1);
 			Draw_select_icon(x_offset,y_offset+line_x*2,(led_open_sel == 0x1));
 			sprintf(msg,"%s",gl_led_open);
 			DrawHZText12(msg,0,x_offset+15,y_offset+line_x*2,(led_pos==0)?gl_color_selected:gl_color_text,1);	
 			
 			if(led_open_sel == 0x1){
 				sprintf(msg,"%s",gl_Breathing_light);
-				DrawHZText12(msg,0,set_offset,y_offset+line_x*3,gl_color_selected,1);
+				DrawHZText12(msg,0,set_offset,y_offset+line_x*3,RGB(16,16,20),1);
 				
 				Draw_select_icon(x_offset,y_offset+line_x*3,(Breathing_R == 0x1));
 				sprintf(msg,"%s","R");
@@ -162,7 +162,7 @@ u32 Setting_window2(void)
 
 				
 				sprintf(msg,"%s",gl_SD_working);
-				DrawHZText12(msg,0,set_offset,y_offset+line_x*4,gl_color_selected,1);
+				DrawHZText12(msg,0,set_offset,y_offset+line_x*4,RGB(16,16,20),1);
 				//Draw_select_icon(x_offset,y_offset+line_x*4,(led_open_sel == 0x1));
 					
 				Draw_select_icon(x_offset,y_offset+line_x*4,(SD_R == 0x1));
