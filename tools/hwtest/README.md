@@ -46,3 +46,18 @@ Every file is 4 MB. The last 3 MB hold a known pattern, which the ROM tests read
 Runs each file in mGBA with gdb, stops when the tests finish and prints the results.
 Expected: "Flash rewrite" INFO (mGBA and the Omega let a write set bits back to 1),
 and in mGBA an RTC WARN on every file except hwtest_flash128 (mGBA turns its clock on by game code only).
+
+## Omega baseline (stock K1.06, 2026-12-02)
+
+No FAILs. Expected on the Omega: flash erase WARNs (erase is acknowledged but the data
+stays; writes overwrite), "Flash rewrite" INFO, EEPROM writes of about 7 us, "Past ROM end" leftover data.
+A FAIL that isn't listed here after a kernel change is a regression.
+
+## Planned (later)
+
+1. Exact ROM timing: cycle counts per wait-state setting, 128K-boundary reads, prefetch,
+   DMA from ROM, compared to real hardware.
+2. A 32 MB variant: upper address range, EEPROM for ROMs over 16 MB (mode 0x23), NOR vs PSRAM.
+3. A guided screen for kernel features: in-game menu hotkeys, real-time save, cheats, sleep,
+   reset to menu, play time.
+4. Rumble, tilt, gyro and solar sensors; open test suites run from the cart; a list of fussy games.
