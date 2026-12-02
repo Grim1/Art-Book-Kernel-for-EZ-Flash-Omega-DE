@@ -23,7 +23,6 @@
 #include "showcht.h"
 #include "helpwindow.h"
 #include "ui_browser.h"
-#include "softpatch.h"
 
 
 
@@ -3037,7 +3036,6 @@ launch_now:
   			ShowbootProgress(gl_loading_game); 			
 
 				Send_FATbuffer(FAT_table_buffer,0);
-				if(SP_apply(currentpath, pfilename, &gamefilesize) == 2) return 0;
 				GBApatch_Cleanrom(PSRAMBase_S98,gamefilesize);
 				//wait_btn();
 				SetRompageWithHardReset(0x200,key_L);
@@ -3061,16 +3059,8 @@ launch_now:
 						}
 					}	
 					ShowbootProgress(gl_check_pat);						
-					TCHAR ips_name[104];
-					f_chdir(currentpath);
-					if(SP_find(pfilename, ips_name) != SP_NONE)
-					{
-						//patched game: load, patch, then look for the add-on places in PSRAM
-						Send_FATbuffer(FAT_table_buffer,0);//Loading rom
-						if(SP_apply(currentpath, pfilename, &gamefilesize) == 2) return 0;
-						SP_scan_addons(gamefilesize, SAVEMODE);
-					}
-					else if((have_pat = Check_pat(pfilename))==1)	
+					have_pat = Check_pat(pfilename);
+					if(have_pat==1)	
 					{			
 			    	Send_FATbuffer(FAT_table_buffer,0);//Loading rom	
 					}	
@@ -3110,7 +3100,6 @@ launch_now:
 				}
 				else{//no select switch ,CLEAN
 					Send_FATbuffer(FAT_table_buffer,0);//Loading rom		
-					if(SP_apply(currentpath, pfilename, &gamefilesize) == 2) return 0;
 				}
 				//wait_btn();	
 	    	SetRompageWithHardReset(0x200,key_L);
