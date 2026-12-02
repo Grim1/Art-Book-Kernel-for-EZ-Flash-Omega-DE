@@ -47,17 +47,6 @@ extern char *gl_menu_btn;
 #define LETTER_TIME   12    //main-loop passes the jump letter stays up
 
 //Palette
-#define C_BG          RGB(3,3,5)
-#define C_PANEL       RGB(5,5,8)
-#define C_HEADER      RGB(1,1,2)
-#define C_LINE        RGB(9,9,13)
-#define C_ACCENT      RGB(31,19,6)
-#define C_TEXT        RGB(27,27,28)
-#define C_DIM         RGB(14,14,17)
-#define C_SEL_BG      RGB(9,10,16)
-#define C_SEL_TEXT    RGB(31,31,31)
-#define C_SHADOW      RGB(0,0,1)
-#define C_FAV         RGB(31,26,4)
 
 //pReadCache use (Clear() only uses the first 480 bytes):
 //  0x01000  favorites paths, UI_MAX_FAV x FAV_PATH_LEN
@@ -1295,5 +1284,32 @@ void UI_menu_row(u32 line, const char *label, const char *value, u16 color, u32 
 	if(value){
 		u32 w = strlen(value) * 6;
 		ui_text(value, SCR_W - 6 - w, y, w + 2, selected ? C_ACCENT : c);
+	}
+}
+
+//---------------------------------------------------------------------------------
+//Shared with the settings and help screens (ui_settings.c)
+void UI_fill(int x, int y, int w, int h, u16 c) { ui_fill(x, y, w, h, c); }
+u32 UI_text(const char *str, int x, int y, u32 maxpx, u16 c) { return ui_text(str, x, y, maxpx, c); }
+u32 UI_wrap(const char *str, int x, int y, u32 maxpx, u32 maxlines, u32 lineh, u16 c)
+{
+	return ui_wrap(str, x, y, maxpx, maxlines, lineh, c, c);
+}
+
+void UI_header(const char *title)
+{
+	ui_fill(0, 0, SCR_W, HEADER_H - 1, C_HEADER);
+	ui_fill(0, HEADER_H - 1, SCR_W, 1, C_LINE);
+	ui_fill(4, 4, 2, 7, C_ACCENT);
+	ui_text(title, 10, 2, 190, C_TEXT);
+	ui_clock_last = 0xFFFF;
+	ui_clock_tick = 0;
+}
+
+void UI_clock_update(void)
+{
+	if(ui_clock_tick-- == 0 || ui_clock_last == 0xFFFF){
+		ui_clock_tick = 30;
+		ui_draw_clock();
 	}
 }

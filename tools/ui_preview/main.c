@@ -17,7 +17,7 @@
 #include "helpwindow.h"
 #include "draw.h"
 
-#define SCENES 15     //must match build_preview.ps1
+#define SCENES 17     //must match build_preview.ps1
 
 u8 pReadCache[MAX_pReadCache_size] EWRAM_BSS;
 FM_FILE_FS pFilename_buffer[MAX_files] EWRAM_BSS;
@@ -141,9 +141,9 @@ int rtc_get(u8 *data) { static const u8 t[7] = { 0x26, 0x12, 0x02, 0x03, 0x21, 0
 void rtc_set(u8 *data) { (void)data; }
 
 //--- settings pages: stored settings and the globals ezkernelnew.c keeps -----
-u16 gl_select_lang, gl_engine_sel, gl_show_Thumbnail, gl_ingame_RTC_open_status, gl_auto_save_sel,
+u16 gl_select_lang = 0xE1E1, gl_engine_sel = 1, gl_show_Thumbnail, gl_ingame_RTC_open_status, gl_auto_save_sel,
 	gl_ModeB_init, gl_led_open_sel = 1, gl_Breathing_R, gl_Breathing_G = 1, gl_Breathing_B, gl_SD_R, gl_SD_G, gl_SD_B = 1;
-u16 Read_SET_info(u32 offset) { (void)offset; return 0; }
+u16 Read_SET_info(u32 offset) { return (offset >= 5 && offset <= 10) ? 0xFFFF : (offset == 1 || offset == 13); }
 void Save_SET_info(u16 *SET_info_buffer, u32 buffersize) { (void)SET_info_buffer; (void)buffersize; }
 u16 Read_FPGA_ver(void) { return 0xA006; }
 void Set_LED_control(u16 status) { (void)status; }
@@ -194,9 +194,12 @@ static void run(u32 offset, u32 select, u32 frames)
 static const step menu_script[] = { { 4, 6, KEY_DOWN }, { 2, 0, KEY_B } };
 static const step fav_script[]  = { { 12, 7, KEY_DOWN }, { 2, 0, KEY_B } };
 static const step recent_script[] = { { 12, 8, KEY_B } };
-static const step set_script[]  = { { 12, 13, KEY_L } };
-static const step set2_script[] = { { 12, 14, KEY_L } };
-static const step help_script[] = { { 12, 15, KEY_L } };
+static const step set_script[] = {
+	{ 12, 13, KEY_A }, { 4, 0, KEY_RIGHT }, { 4, 14, KEY_B },
+	{ 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN },
+	{ 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN },
+	{ 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN }, { 1, 0, KEY_DOWN }, { 4, 15, KEY_A }, { 4, 16, KEY_B }, { 2, 0, KEY_L } };
+static const step help_script[] = { { 12, 17, KEY_B } };
 static const step details_script[] = { { 12, 9, KEY_START }, { 2, 10, KEY_B } };
 
 int main(void)
@@ -260,11 +263,7 @@ int main(void)
 	run(0, 0, 30); scene_ready(12);
 
 	//settings and help pages: the themed image.bin is appended at 0x08100000
-	DrawPic((u16*)gImage_SET, 0, 0, 240, 160, 0, 0, 1);
 	run_script(set_script); Setting_window();
-	DrawPic((u16*)gImage_SET2, 0, 0, 240, 160, 0, 0, 1);
-	run_script(set2_script); Setting_window2();
-	DrawPic((u16*)gImage_HELP, 0, 0, 240, 160, 0, 0, 1);
 	run_script(help_script); Show_help_window();
 	while(1) VBlankIntrWait();
 }

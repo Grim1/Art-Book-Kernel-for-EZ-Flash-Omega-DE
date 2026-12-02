@@ -267,7 +267,7 @@ const char en_use_engine[]="FAST PATCH ENGINE";
 
 const char en_recently_play[]="RECENT PLAYED";
 
-const char en_START_help[]="Menu: favorites, recent..";
+const char en_START_help[]="Menu: favorites, recent";
 const char en_SELECT_help[]="Add/remove favorite";
 const char en_L_A_help[]="Multiboot";
 const char en_LSTART_help[]="Jump by letter";

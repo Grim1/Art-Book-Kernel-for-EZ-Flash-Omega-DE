@@ -3,6 +3,19 @@
 
 #include <gba_base.h>
 
+//Palette shared by all the new screens
+#define C_BG          RGB(3,3,5)
+#define C_PANEL       RGB(5,5,8)
+#define C_HEADER      RGB(1,1,2)
+#define C_LINE        RGB(9,9,13)
+#define C_ACCENT      RGB(31,19,6)
+#define C_TEXT        RGB(27,27,28)
+#define C_DIM         RGB(14,14,17)
+#define C_SEL_BG      RGB(9,10,16)
+#define C_SEL_TEXT    RGB(31,31,31)
+#define C_SHADOW      RGB(0,0,1)
+#define C_FAV         RGB(31,26,4)
+
 //"Art Book" SD card browser: game list on the left, cover and info on the right.
 
 //Covers: /SYSTEM/COVERS/<GAMECODE>.cov, made by the PC tool.
@@ -64,5 +77,13 @@ void UI_session_finish(void);
 //Launch menu side panel: frame with the game name and button hint, then one row per entry.
 void UI_menu_frame(const char *name);
 void UI_menu_row(u32 line, const char *label, const char *value, u16 color, u32 selected);
+
+//Drawing helpers for the other screens: the browser's palette, fonts and header.
+void UI_fill(int x, int y, int w, int h, u16 c);
+u32 UI_text(const char *str, int x, int y, u32 maxpx, u16 c);
+u32 UI_wrap(const char *str, int x, int y, u32 maxpx, u32 maxlines, u32 lineh, u16 c);
+//Header bar with the title and clock; call UI_clock_update every other frame after.
+void UI_header(const char *title);
+void UI_clock_update(void);
 
 #endif

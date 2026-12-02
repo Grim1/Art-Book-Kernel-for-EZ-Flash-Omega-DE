@@ -2173,40 +2173,16 @@ re_showfile:
 	    		Show_ICON_filename_SD(show_offset,file_select,gl_show_Thumbnail&&is_GBA);
 	    		    		
 	    	}
-	    	else if(page_num==SET_win)//set windows
+	    	else if((page_num==SET_win) || (page_num==SET2_win))//settings: one list now
 	    	{
-					DrawPic((u16*)gImage_SET, 0, 0, 240, 160, 0, 0, 1);
-					res =Setting_window();
-					if(res==0){
-						DrawPic((u16*)gImage_NOR, 0, 0, 240, 160, 0, 0, 1);
-						page_num = NOR_list;//NOR
-					}
-					else{
-						DrawPic((u16*)gImage_SET2, 0, 0, 240, 160, 0, 0, 1);
-						page_num = SET2_win;//
-					}
-					goto re_showfile;
-	    	}
-	    	else if(page_num==SET2_win)//set2 windows
-	    	{
-					DrawPic((u16*)gImage_SET2, 0, 0, 240, 160, 0, 0, 1);
-					res =Setting_window2();
-					if(res==0){
-						DrawPic((u16*)gImage_SET, 0, 0, 240, 160, 0, 0, 1);
-						page_num = SET_win;//set1
-					}
-					else{
-						DrawPic((u16*)gImage_HELP, 0, 0, 240, 160, 0, 0, 1);
-						page_num = HELP;//HELP
-					}
+					res = Setting_window();
+					page_num = res ? HELP : SD_list;
 					goto re_showfile;
 	    	}
 	    	else if(page_num==HELP)//HELP windows
 	    	{
-					DrawPic((u16*)gImage_HELP, 0, 0, 240, 160, 0, 0, 1);
 					Show_help_window();
-					DrawPic((u16*)gImage_SET2, 0, 0, 240, 160, 0, 0, 1);
-					page_num = SET2_win;//	
+					page_num = SET_win;
 					goto re_showfile;
 	    	}
 	    	else
