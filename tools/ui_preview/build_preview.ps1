@@ -22,7 +22,7 @@ export PATH=`$DEVKITARM/bin:`$DEVKITPRO/tools/bin:`$PATH
 cd '$u/tools/ui_preview'
 arm-none-eabi-gcc -mthumb -mthumb-interwork -mcpu=arm7tdmi -Os -Wall -specs=gba.specs \
   -I. -I'$u/source' -I'$u/source/ff15' -I`$DEVKITPRO/libgba/include \
-  main.c '$u/source/ui_browser.c' '$u/source/draw.c' '$u/source/ui_settings.c' '$u/source/ui_dialog.c' '$u/source/showcht.c' \
+  main.c '$u/source/ui_browser.c' '$u/source/draw.c' '$u/source/ui_settings.c' '$u/source/ui_dialog.c' '$u/source/showcht.c' '$u/source/ui_library.c' \
   '$u/source/lang.c' \
   -L`$DEVKITPRO/libgba/lib -lgba -o '$o/preview.elf'
 arm-none-eabi-objcopy -O binary '$o/preview.elf' '$o/preview.gba'

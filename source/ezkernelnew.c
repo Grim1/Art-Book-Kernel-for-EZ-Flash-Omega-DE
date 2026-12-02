@@ -23,6 +23,7 @@
 #include "showcht.h"
 #include "helpwindow.h"
 #include "ui_browser.h"
+#include "softpatch.h"
 
 
 
@@ -53,6 +54,7 @@ u32 folder_total;
 
 u32 gl_currentpage;
 u32 gl_norOffset;
+u32 gl_auto_launch;     //1: SD_list_MENU boots without showing the menu (resume)
 u16 gl_select_lang;
 u16 gl_engine_sel;
 
@@ -1838,6 +1840,61 @@ u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 	return 0;
 }
 //---------------------------------------------------------------------------------
+//1 if the whole buffer is one value, 0xFF or 0x00: what an empty or failed save looks like.
+static u32 IWRAM_CODE buf_blank(const u8 *p, u32 n, u8 *first)
+{
+	u32 i;
+	if(*first == 0x55) *first = p[0];        //0x55: not set yet
+	if(*first != 0xFF && *first != 0x00) return 0;
+	for(i = 0; i < n; i++) if(p[i] != *first) return 0;
+	return 1;
+}
+
+static u32 IWRAM_CODE sram_blank(u32 size)
+{
+	u8 first = 0x55;
+	u32 done, n, blank = 1;
+	for(done = 0; done < size && blank; done += n){
+		n = size - done > 0x10000 ? 0x10000 : size - done;
+		SetRampage(done ? 0x10 : 0x0);
+		ReadSram(SRAMSaver, pReadCache, n);
+		blank = buf_blank(pReadCache, n, &first);
+	}
+	SetRampage(0x0);
+	return blank;
+}
+
+//1 if the save file in the current folder holds real data.
+static u32 file_has_data(const TCHAR *name)
+{
+	FIL f;
+	UINT br;
+	u8 first = 0x55;
+	u32 blank = 1;
+	if(f_open(&f, name, FA_READ) != FR_OK) return 0;
+	while(blank && f_read(&f, pReadCache, 0x10000, &br) == FR_OK && br)
+		blank = buf_blank(pReadCache, br, &first);
+	f_close(&f);
+	return !blank;
+}
+
+//Writes the save from the cart to the SD card, unless the cart's save is empty while
+//the SD card has a real one: that's a failed save (power cut, wrong save type) and
+//writing it would wipe the game's progress.
+static void Store_save(const TCHAR *name, u32 savefilesize)
+{
+	if(sram_blank(savefilesize) && file_has_data(name)){
+		UI_dialog("SAVE", 4);
+		UI_dialog_line(0, "The game's save is empty,", C_BAD);
+		UI_dialog_line(1, "but the SD card has one.", C_TEXT);
+		UI_dialog_line(2, "Keeping the SD card's save", C_TEXT);
+		UI_dialog_line(3, "is the safe choice.", C_TEXT);
+		UI_dialog_hint("A Keep     B Overwrite");
+		if(UI_dialog_ask()) return;
+	}
+	Save_savefile((TCHAR *)name, savefilesize);
+}
+//---------------------------------------------------------------------------------
 void Check_save_flag(void)
 {
 	//check save
@@ -1866,7 +1923,7 @@ void Check_save_flag(void)
 					UI_dialog_line(3, gl_save_ing, C_ACCENT); UI_dialog_hint(0);
 					f_mkdir(SAVER_FOLDER);//"/SAVER"
 					f_chdir(SAVER_FOLDER); 
-					Save_savefile((TCHAR *)SAV_info_buffer,savefilesize);			
+					Store_save((TCHAR *)SAV_info_buffer,savefilesize);
 			}
 			else{
 				UI_dialog_hint("A Back up     B Skip");
@@ -1878,7 +1935,7 @@ void Check_save_flag(void)
 						UI_dialog_line(3, gl_save_ing, C_ACCENT); UI_dialog_hint(0);
 						f_mkdir(SAVER_FOLDER);
 						f_chdir(SAVER_FOLDER);
-						Save_savefile((TCHAR *)SAV_info_buffer,savefilesize);
+						Store_save((TCHAR *)SAV_info_buffer,savefilesize);
 						/*TCHAR bmpfilename[100];	
 						u32 bmpnum;
 						for(bmpnum=0;bmpnum<1000;bmpnum++)
@@ -2008,6 +2065,17 @@ int main(void) {
 	{
 		memset(pNorFS,00,sizeof(FM_NOR_FS)*MAX_NOR);
 		Save_NOR_info((u16*)pNorFS,sizeof(FM_NOR_FS)*MAX_NOR);
+	}
+
+	//Resume: A held at power-on boots the last game played.
+	if(!(REG_KEYINPUT & KEY_A) && get_count() > 0)
+	{
+		gl_auto_launch = 1;
+		SD_list_MENU(0,0,0);   //only comes back if the game could not be started
+		gl_auto_launch = 0;
+		strncpy(currentpath, currentpath_temp[0] ? currentpath_temp : "/", MAX_path_len);
+		f_chdir(currentpath);
+		while(!(REG_KEYINPUT & KEY_A)) VBlankIntrWait();   //don't open the browser's A action
 	}
 
 refind_file:
@@ -2421,8 +2489,15 @@ re_showfile:
 			{
 				if(page_num==SD_list){//only work on sd list
 					u32 pick = UI_start_menu(show_offset,file_select);
-					if(pick==UI_PICK_FAV || pick==UI_PICK_RECENT){
-						play_re = (pick==UI_PICK_FAV) ? UI_show_favorites() : show_recently_play();
+					if(pick==UI_PICK_STATS){
+						UI_stats();
+						goto re_showfile;
+					}
+					if(pick==UI_PICK_FAV || pick==UI_PICK_RECENT || pick==UI_PICK_GROUPS || pick==UI_PICK_RANDOM){
+						if(pick==UI_PICK_FAV) play_re = UI_show_favorites();
+						else if(pick==UI_PICK_RECENT) play_re = show_recently_play();
+						else if(pick==UI_PICK_GROUPS) play_re = UI_browse_groups();
+						else play_re = UI_random_game();
 						if(play_re==0xBB){
 							goto re_showfile;
 						}
@@ -2751,6 +2826,25 @@ u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 		Save_num	= old_Save_num;
 		MENU_max = 4+ ((gl_cheat_on==1)? ((havecht>0)?1:0):0) ;			
 	}
+
+	//Remember launch: start on the line used last time and turn the same cheats on.
+	//Resume (gl_auto_launch) boots that line straight away.
+	{
+		u32 remember = !is_EMU && (Read_SET_info(assress_remember_launch) == 1);
+		u32 addons = (gl_reset_on==1) || (gl_rts_on==1) || (gl_sleep_on==1) || (gl_cheat_on==1);
+		if(!is_EMU && (remember || gl_auto_launch)){
+			u32 l = UI_launch_get(currentpath, pfilename);
+			if(l == 0xFF) l = (gl_auto_launch && addons) ? 1 : 0;
+			if(l > 1 || (l == 1 && !addons)) l = 0;
+			MENU_line = l;
+			if(remember && havecht && gl_cheat_on==1 && !gl_cheat_count)
+				Load_cht_selection(pfilename, havecht);
+		}
+		if(gl_auto_launch){
+			gl_auto_launch = 0;
+			goto launch_now;
+		}
+	}
 		
 re_show_menu:
 	UI_menu_frame(pfilename);			
@@ -2852,6 +2946,7 @@ re_show_menu:
 		
 	}	//3
 
+launch_now:
 	UI_loading(gl_Loading);
 
 	u32 gamefilesize=0;
@@ -2898,6 +2993,8 @@ re_show_menu:
 			Show_error_num(error_num);
 			return 0;
 		}
+		if(!is_EMU && Read_SET_info(assress_remember_launch) == 1)
+			UI_launch_set_next(MENU_line);
 		Make_recently_play_file(currentpath,pfilename);	//make txt in /SAVER	
 			
 	}	
@@ -2940,6 +3037,7 @@ re_show_menu:
   			ShowbootProgress(gl_loading_game); 			
 
 				Send_FATbuffer(FAT_table_buffer,0);
+				if(SP_apply(currentpath, pfilename, &gamefilesize) == 2) return 0;
 				GBApatch_Cleanrom(PSRAMBase_S98,gamefilesize);
 				//wait_btn();
 				SetRompageWithHardReset(0x200,key_L);
@@ -2963,8 +3061,16 @@ re_show_menu:
 						}
 					}	
 					ShowbootProgress(gl_check_pat);						
-					have_pat = Check_pat(pfilename);
-					if(have_pat==1)	
+					TCHAR ips_name[104];
+					f_chdir(currentpath);
+					if(SP_find(pfilename, ips_name) != SP_NONE)
+					{
+						//patched game: load, patch, then look for the add-on places in PSRAM
+						Send_FATbuffer(FAT_table_buffer,0);//Loading rom
+						if(SP_apply(currentpath, pfilename, &gamefilesize) == 2) return 0;
+						SP_scan_addons(gamefilesize, SAVEMODE);
+					}
+					else if((have_pat = Check_pat(pfilename))==1)	
 					{			
 			    	Send_FATbuffer(FAT_table_buffer,0);//Loading rom	
 					}	
@@ -3004,6 +3110,7 @@ re_show_menu:
 				}
 				else{//no select switch ,CLEAN
 					Send_FATbuffer(FAT_table_buffer,0);//Loading rom		
+					if(SP_apply(currentpath, pfilename, &gamefilesize) == 2) return 0;
 				}
 				//wait_btn();	
 	    	SetRompageWithHardReset(0x200,key_L);

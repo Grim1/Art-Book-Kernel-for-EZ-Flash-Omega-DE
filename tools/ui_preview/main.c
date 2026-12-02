@@ -104,6 +104,9 @@ FRESULT f_stat(const TCHAR *path, FILINFO *fno)
 }
 DWORD get_fattime(void) { return 0; }
 FRESULT f_unlink(const TCHAR *path) { (void)path; return FR_OK; }
+FRESULT f_opendir(DIR *dp, const TCHAR *path) { (void)dp; (void)path; return FR_NO_PATH; }
+FRESULT f_readdir(DIR *dp, FILINFO *fno) { (void)dp; fno->fname[0] = 0; return FR_OK; }
+FRESULT f_closedir(DIR *dp) { (void)dp; return FR_OK; }
 FRESULT f_chdir(const TCHAR *path) { (void)path; return FR_NO_PATH; }
 FIL gfile;
 FRESULT f_lseek(FIL *fp, FSIZE_t ofs) { (void)fp; f_pos = ofs; return FR_OK; }

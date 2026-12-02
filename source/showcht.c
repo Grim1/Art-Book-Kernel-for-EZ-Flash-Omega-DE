@@ -10,6 +10,8 @@
 #include "showcht.h"
 #include "draw.h"
 #include "ui_browser.h"
+#include "Ezcard_OP.h"
+#include "ez_define.h"
 
 
 FM_CHT_LINE tmpCHTFS ;
@@ -806,19 +808,16 @@ void Show_num(u32 totalcount,u32 select)
 	UI_text(msg, 236 - strlen(msg) * 6, 2, 56, C_DIM);
 }
 //------------------------------------------------------------------
-void Open_cht_file(TCHAR *gamefilename,u32 havecht)
+//Opens the game's cheat file in gfile.
+static u32 cht_open(TCHAR *gamefilename,u32 havecht)
 {
 	u32 res;
-	char msg[128];
-	TCHAR chtnamebuf[100];	
-
-	char buffer[127]={0};
-		
+	TCHAR chtnamebuf[100];
 	if(havecht == 0x0000FFFF)
 	{
 		res=f_chdir(CHEAT_FOLDER);
 		if(res != FR_OK){
-			return;
+			return res;
 		}	
 		memcpy(chtnamebuf,gamefilename,100);	
 		u32 len=strlen(chtnamebuf);
@@ -833,7 +832,87 @@ void Open_cht_file(TCHAR *gamefilename,u32 havecht)
 		chtmode = (u8*)&havecht;
 		sprintf(chtnamebuf,"%d%d%d%d.cht",HexToChar(chtmode[0]),HexToChar(chtmode[1]),HexToChar(chtmode[2]),HexToChar(chtmode[3]));
 	}	
-	res = f_open(&gfile,chtnamebuf, FA_READ);	
+	return f_open(&gfile,chtnamebuf, FA_READ);
+}
+
+//---------------------------------------------------------------------------------
+//Cheats kept per game when "Remember launch" is on: SAVER/<name>.chs holds the
+//number of chosen lines (u16) and then their line numbers (u16 each).
+#define CHS_MAX 64
+
+static void chs_name(TCHAR *out, const TCHAR *gamefilename)
+{
+	snprintf(out, 160, SAVER_FOLDER "/%s", gamefilename);
+	char *dot = strrchr(out, '.');
+	if(dot && dot > strrchr(out, '/')) strcpy(dot, ".chs");
+	else strcat(out, ".chs");
+}
+
+static void Save_cht_selection(const TCHAR *gamefilename, u32 all_count)
+{
+	TCHAR name[160];
+	u16 lines[CHS_MAX + 1];
+	u32 i, n = 0;
+	UINT bw;
+	FIL f;
+	for(i = 0; i < all_count && n < CHS_MAX; i++){
+		FM_CHT_LINE *l = &((FM_CHT_LINE*)pCHTbuffer)[i];
+		if(l->select == 1 && l->is_section != 1) lines[1 + n++] = i;
+	}
+	chs_name(name, gamefilename);
+	if(!n){ f_unlink(name); return; }
+	lines[0] = n;
+	if(f_open(&f, name, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return;
+	f_write(&f, lines, (n + 1) * 2, &bw);
+	f_close(&f);
+}
+
+//Marks the cheats chosen last time in the loaded list. Returns 1 if there were any.
+static u32 chs_apply(const TCHAR *gamefilename, u32 all_count)
+{
+	TCHAR name[160];
+	u16 lines[CHS_MAX + 1];
+	UINT br = 0;
+	FIL f;
+	u32 i;
+	chs_name(name, gamefilename);
+	if(f_open(&f, name, FA_READ) != FR_OK) return 0;
+	f_read(&f, lines, sizeof(lines), &br);
+	f_close(&f);
+	if(br < 2 || lines[0] == 0 || lines[0] > CHS_MAX || br < (u32)(lines[0] + 1) * 2) return 0;
+	for(i = 0; i < all_count; i++) ((FM_CHT_LINE*)pCHTbuffer)[i].select = 0;
+	for(i = 0; i < lines[0]; i++){
+		u32 l = lines[1 + i];
+		if(l < all_count && ((FM_CHT_LINE*)pCHTbuffer)[l].is_section != 1)
+			((FM_CHT_LINE*)pCHTbuffer)[l].select = 1;
+	}
+	return 1;
+}
+
+//Turns on the cheats chosen last time. Returns how many cheat codes that gives.
+u32 Load_cht_selection(TCHAR *gamefilename, u32 havecht)
+{
+	if(cht_open(gamefilename, havecht) != FR_OK) return 0;
+	u32 all_count = Get_all_Section_val(&gfile);
+	if(all_count) all_count = Check_count(all_count);
+	if(!all_count || !chs_apply(gamefilename, all_count)){
+		f_close(&gfile);
+		return 0;
+	}
+	Analyze_KEYVAL(&gfile, all_count);
+	f_close(&gfile);
+	return gl_cheat_count;
+}
+
+//------------------------------------------------------------------
+void Open_cht_file(TCHAR *gamefilename,u32 havecht)
+{
+	u32 res;
+	char msg[128];
+
+	char buffer[127]={0};
+		
+	res = cht_open(gamefilename, havecht);
 
 	if(res == FR_OK)//have a cht file
 	{		
@@ -855,6 +934,8 @@ void Open_cht_file(TCHAR *gamefilename,u32 havecht)
 		if(all_count)
 		{
 			all_count = Check_count(all_count);//cut from "GameInfo"
+			if(Read_SET_info(assress_remember_launch) == 1)
+				chs_apply(gamefilename, all_count);
 			setRepeat(15,1);		
 			while(1)//3
 			{
@@ -1001,6 +1082,8 @@ void Open_cht_file(TCHAR *gamefilename,u32 havecht)
 				else if(keysup & KEY_B)
 				{
 					Analyze_KEYVAL(&gfile,all_count);
+					if(Read_SET_info(assress_remember_launch) == 1)
+						Save_cht_selection(gamefilename, all_count);
 					break;
 				}				
 			}

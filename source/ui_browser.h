@@ -48,7 +48,8 @@
 extern char UI_launch_path[512];
 
 //Start menu choices
-enum { UI_PICK_NONE, UI_PICK_FAV, UI_PICK_RECENT, UI_PICK_NOR, UI_PICK_SET, UI_PICK_DELETE };
+enum { UI_PICK_NONE, UI_PICK_FAV, UI_PICK_RECENT, UI_PICK_NOR, UI_PICK_SET, UI_PICK_DELETE,
+       UI_PICK_GROUPS, UI_PICK_RANDOM, UI_PICK_STATS };
 
 //0: the list shows the SD card, 1: the games in NOR flash.
 void UI_browser_mode(u32 nor);
@@ -69,11 +70,41 @@ u32 UI_start_menu(u32 show_offset, u32 file_select);
 u32 UI_show_list(const char *title, const char *paths, u32 stride, u32 count);
 //Favorites list. Returns UI_PLAY_PATH with UI_launch_path set, or 0xBB for B.
 u32 UI_show_favorites(void);
+//List of groups (genres, years) shown as folders with a game count. Returns the chosen
+//index, 0xBB for B, UI_GROUPS_SWITCH for SELECT or UI_GROUPS_RESCAN for START.
+#define UI_GROUPS_SWITCH  0xBC
+#define UI_GROUPS_RESCAN  0xBD
+u32 UI_show_groups(const char *title, const char *names, u32 stride, const u16 *counts, u32 count, u32 start);
+
+//Library index (ui_library.c): every .gba on the card with its year and genre.
+#define LIBRARY_FILE      "/SYSTEM/LIBRARY.BIN"
+typedef struct {
+	char path[224];
+	char genre[24];
+	char code[4];       //game code, or zeros
+	u16 year;           //0 = unknown
+	u16 pad;
+} LIB_REC;
+u32 LIB_build(void);
+u32 LIB_count(void);                   //builds the index if there is none
+u32 LIB_read(u32 index, LIB_REC *rec);
+u32 LIB_each(u32 (*fn)(const LIB_REC *r, void *arg), void *arg);
+//Genre / year view. Returns UI_PLAY_PATH with UI_launch_path set, or 0xBB.
+u32 UI_browse_groups(void);
+//Random game from the library. Returns UI_PLAY_PATH with UI_launch_path set, or 0xBB.
+u32 UI_random_game(void);
+//Play time and launch totals, most played games.
+void UI_stats(void);
 
 //Per-game data (rating, launches, play time, last played).
 #define GAMEDATA_FILE     "/SYSTEM/GAMEDATA.BIN"
 //Record a launch of dir/name (last played, launch count).
 void UI_note_launch(const char *dir, const char *name);
+//Launch options kept per game when "Remember launch" is on: the launch-menu line used
+//last time (0 = clean boot, 1 = with add-ons), or 0xFF if there is none.
+u32 UI_launch_get(const char *dir, const char *name);
+//The line stored by the next UI_note_launch.
+void UI_launch_set_next(u32 line);
 //Details page for the selected file. Returns 1 to play it, 0 to go back.
 //show_offset/file_select follow the game shown when it closes.
 u32 UI_details(u32 *show_offset, u32 *file_select);

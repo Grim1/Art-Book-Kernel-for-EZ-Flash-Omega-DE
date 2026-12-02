@@ -117,6 +117,7 @@
 #define assress_SD_G 21
 #define assress_SD_B 22
 
+#define assress_remember_launch 23   //1: launch menu remembers the boot line and cheats per game
 #define assress_saveMODE 64
 #define assress_max 65
 
