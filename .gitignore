@@ -6,3 +6,4 @@ build/
 *.map
 out/
 tools/ui_preview/test_cover.h
+tools/covers/cache/

@@ -1,4 +1,6 @@
-"""Write test_cover.h: a synthetic 88x96 cover (gradient + shapes, no real art) in .cov layout."""
+"""Write test_cover.h: a synthetic 88x96 cover (gradient + shapes, no real art) in .cov layout.
+With a second argument, embed that .cov file instead."""
+import sys
 W, H = 88, 96
 def rgb(r, g, b): return (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10)
 px = []
@@ -10,9 +12,11 @@ for y in range(H):
         if 12 <= y <= 16 and 10 <= x <= 77: r, g, b = 230, 230, 230
         if y >= 84: r, g, b = 200, 30, 40
         px.append(rgb(min(r, 255), max(min(g, 255), 0), min(b, 255)))
-data = b"COV1" + W.to_bytes(2, "little") + H.to_bytes(2, "little") + bytes(8)
-data += b"".join(p.to_bytes(2, "little") for p in px)
-import sys
+if len(sys.argv) > 2:
+    data = open(sys.argv[2], "rb").read()
+else:
+  data = b"COV1" + W.to_bytes(2, "little") + H.to_bytes(2, "little") + bytes(8)
+  data += b"".join(p.to_bytes(2, "little") for p in px)
 with open(sys.argv[1] if len(sys.argv) > 1 else "test_cover.h", "w") as f:
     f.write("static const unsigned char test_cover[%d] __attribute__((aligned(4))) = {\n" % len(data))
     for i in range(0, len(data), 24):

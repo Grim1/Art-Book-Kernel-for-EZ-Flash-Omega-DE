@@ -1,4 +1,5 @@
 # Builds the UI preview ROM and screenshots it in mGBA (out\preview\scene*.png).
+param([string]$Cover = '')  # optional .cov to show instead of the synthetic one
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $root = Resolve-Path "$here\..\.."
@@ -8,7 +9,9 @@ $bash = 'C:\devkitPro\msys2\usr\bin\bash.exe'
 function To-Unix($p) { '/' + $p.Substring(0,1).ToLower() + ($p.Substring(2) -replace '\\','/') }
 $u = To-Unix "$root"
 $o = To-Unix $out
-python "$here\make_cover.py" "$here\test_cover.h"
+$coverArgs = @("$here\make_cover.py", "$here\test_cover.h")
+if ($Cover) { $coverArgs += $Cover }
+python @coverArgs
 if ($LASTEXITCODE -ne 0) { throw "cover generation failed" }
 $env:MSYSTEM = 'MSYS'
 & $bash -lc @"
