@@ -810,72 +810,8 @@ u32  get_count(void)
 //---------------------------------------------------------------------------------
 u32 show_recently_play(void)
 {
-	//u32 res;
-	u32 all_count=0;
-	u32 Select = 0;
-	u32 re_show = 1;
-	u32 return_val=0xBB;
-	//u32 firsttime = 1;
-	
-	DrawPic((u16*)gImage_RECENTLY, 0, 0, 240, 160, 0, 0, 1);
-	DrawHZText12(gl_recently_play,0,(240-strlen(gl_recently_play)*6)/2,4, gl_color_text,1);//TITLE
-	
-	all_count = get_count();	
-	if(all_count)
-	{				
-		setRepeat(15,1);		
-		while(1)
-		{
-			VBlankIntrWait();
-			VBlankIntrWait();	
-					
-			if(re_show)
-			{
-				Show_game_name(all_count,Select);
-				re_show = 0;
-			}						
-			scanKeys();
-			u16 keysrepeat = keysDownRepeat();	
-			u16 keysup = keysUp();
-			if (keysrepeat & KEY_DOWN) {
-				if(Select < (all_count-1)){
-					Select++;
-					re_show=1;
-				}		
-			}
-			else if(keysrepeat & KEY_UP){					
-				if(Select){
-					Select--;
-					re_show=1;
-				}
-			}
-			else if(keysup & KEY_B){	
-				return_val = 0xBB;				
-				break;
-			}
-			else if(keysup & KEY_A){					
-	 			return_val = Select;	 				
-	 			break;
-			}				
-		}
-	}
-	else{
-		
-		DrawHZText12(gl_no_game_played,0,1,20, gl_color_text,1);		
-		while(1)
-		{
-			VBlankIntrWait();
-			VBlankIntrWait();	
-			scanKeys();
-			u16 keysup = keysUp();
-			if(keysup & KEY_B){	
-				return_val = 0xBB;				
-				break;
-			}
-		}
-		
-	}
-	return return_val;
+	u32 all_count = get_count();
+	return UI_show_list(gl_recently_play, (const char*)p_recently_play, 512, all_count);
 }
 //------------------------------------------------------------------
 void Make_recently_play_file(TCHAR* path,TCHAR* gamefilename)
@@ -2381,6 +2317,12 @@ re_showfile:
 	      }
 	      shift = 0;
 			}
+			else if((keysdown & KEY_L) && (page_num==SD_list))
+			{
+				UI_jump_letter(&show_offset,&file_select,-1);
+				updata=1;
+				shift = 0;
+			}
 			else if(keysdown & KEY_L)
 			{
 				key_L = 1;
@@ -2398,6 +2340,12 @@ re_showfile:
 			else if(keys_released & KEY_L)
 			{
 				key_L = 0;
+			}
+			else if((keysdown & KEY_R) && (page_num==SD_list))
+			{
+				UI_jump_letter(&show_offset,&file_select,1);
+				updata=1;
+				shift = 0;
 			}
 			else if(keysdown & KEY_R)
 			{			
@@ -2439,9 +2387,14 @@ re_showfile:
 			}
 			else if(keysdown & KEY_SELECT)
 			{
-				gl_show_Thumbnail = !gl_show_Thumbnail;
-				save_set_info_SELECT();
-				updata=1;
+				if(page_num==SD_list){
+					UI_fav_toggle(show_offset,file_select);
+				}
+				else{
+					gl_show_Thumbnail = !gl_show_Thumbnail;
+					save_set_info_SELECT();
+					updata=1;
+				}
 			}	
 			else if(keysdown & KEY_A)
 			{
@@ -2497,34 +2450,35 @@ re_showfile:
 			}		
 			else if(keysdown & (KEY_START)  ) 
 			{
-				if(page_num==SD_list){//only work on sd list								
-					if(key_L)
-					{
+				if(page_num==SD_list){//only work on sd list
+					u32 pick = UI_start_menu(show_offset,file_select);
+					if(pick==UI_PICK_FAV || pick==UI_PICK_RECENT){
+						play_re = (pick==UI_PICK_FAV) ? UI_show_favorites() : show_recently_play();
+						if(play_re==0xBB){
+							goto re_showfile;
+						}
+						page_mode = 0x1;
+						res = SD_list_MENU(show_offset,file_select,play_re);
+						if(res){
+							if(res==2){
+								page_num = NOR_list;
+							}
+							goto refind_file ;
+						}
+						goto re_showfile;
+					}
+					else if(pick==UI_PICK_NOR || pick==UI_PICK_SET){
+						page_num = (pick==UI_PICK_NOR) ? NOR_list : SET_win;
+						folder_select=0;
+						goto refind_file;
+					}
+					else if(pick==UI_PICK_DELETE){
 						if(show_offset+file_select >= folder_total){
 							SD_list_L_START(show_offset,file_select,folder_total);
-							goto refind_file;	
-						}				
-					}
-					else{//only START //Recently played							
-						play_re=show_recently_play();
-						if(play_re==0xBB){
-							goto refind_file;//KEY B
-						}
-						else{
-							page_mode = 0x1;
-			      	res = SD_list_MENU(show_offset,file_select,play_re);
-							if(res){
-								if(res==2){
-									page_num = NOR_list;
-								}
-								goto refind_file ;
-							}
-							else{
-								goto re_showfile;
-							} 
-							//break;
+							goto refind_file;
 						}
 					}
+					goto re_showfile;
 				}
 			}
 				
@@ -2798,10 +2752,11 @@ u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 		pfilename = pFilename_buffer[show_offset+file_select-folder_total].filename;
 	}
 	else{		
-		char *p=strrchr(p_recently_play[play_re], '/');
+		char *re_path = (play_re==UI_PLAY_PATH) ? UI_launch_path : p_recently_play[play_re];
+		char *p=strrchr(re_path, '/');
 		strncpy(currentpath_temp, currentpath, 256);//old
 		memset(currentpath,00,256);
-		strncpy(currentpath, p_recently_play[play_re], p-p_recently_play[play_re]);
+		strncpy(currentpath, re_path, p-re_path);
 		if(currentpath[0]==0){
 			currentpath[0] = '/';
 		}			

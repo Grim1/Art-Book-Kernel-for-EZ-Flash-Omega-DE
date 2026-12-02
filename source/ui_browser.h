@@ -15,11 +15,33 @@
 #define UI_COVER_MAX_W    104
 #define UI_COVER_MAX_H    96
 
+//Favorites: one full path per line.
+#define FAVORITES_FILE    "/SYSTEM/FAVORITES.TXT"
+#define UI_MAX_FAV        200
+
+//play_re value for SD_list_MENU: launch UI_launch_path (a favorite).
+#define UI_PLAY_PATH      0xFE
+extern char UI_launch_path[512];
+
+//Start menu choices
+enum { UI_PICK_NONE, UI_PICK_FAV, UI_PICK_RECENT, UI_PICK_NOR, UI_PICK_SET, UI_PICK_DELETE };
+
 //Mark the screen as needing a full redraw (call when entering the SD list).
 void UI_browser_reset(void);
 //Draw what changed since the last call.
 void UI_browser_update(u32 show_offset, u32 file_select);
 //Call once per main-loop pass: loads the cover once the selection rests, updates the clock.
 void UI_browser_idle(u32 show_offset, u32 file_select);
+
+//Move to the previous (dir<0) or next letter group.
+void UI_jump_letter(u32 *show_offset, u32 *file_select, int dir);
+//Add or remove the selected file from the favorites.
+void UI_fav_toggle(u32 show_offset, u32 file_select);
+//Start menu. Returns a UI_PICK_* value.
+u32 UI_start_menu(u32 show_offset, u32 file_select);
+//Full-screen list of paths (recently played). Returns the chosen index, or 0xBB for B.
+u32 UI_show_list(const char *title, const char *paths, u32 stride, u32 count);
+//Favorites list. Returns UI_PLAY_PATH with UI_launch_path set, or 0xBB for B.
+u32 UI_show_favorites(void);
 
 #endif

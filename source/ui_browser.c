@@ -2,6 +2,8 @@
 #include <gba_base.h>
 #include <gba_dma.h>
 #include <gba_video.h>
+#include <gba_input.h>
+#include <gba_systemcalls.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -17,6 +19,7 @@ extern FM_Folder_FS pFolder[MAX_folder];
 extern TCHAR currentpath[MAX_path_len];
 extern u32 game_total_SD;
 extern u32 folder_total;
+extern const unsigned char ASC_DATA[];
 
 //---------------------------------------------------------------------------------
 //Layout
@@ -39,6 +42,7 @@ extern u32 folder_total;
 #define CARD_W        80
 #define CARD_H        96
 #define COVER_DELAY   4     //main-loop passes (2 frames each) before the cover loads
+#define LETTER_TIME   12    //main-loop passes the jump letter stays up
 
 //Palette
 #define C_BG          RGB(3,3,5)
@@ -51,9 +55,19 @@ extern u32 folder_total;
 #define C_SEL_BG      RGB(9,10,16)
 #define C_SEL_TEXT    RGB(31,31,31)
 #define C_SHADOW      RGB(0,0,1)
+#define C_FAV         RGB(31,26,4)
 
-//Cover buffer: second half of pReadCache (Clear() only uses the first 480 bytes)
+//pReadCache use (Clear() only uses the first 480 bytes):
+//  0x01000  favorites paths, UI_MAX_FAV x FAV_PATH_LEN
+//  0x10000  cover being drawn
+#define FAV_BUF       ((char*)(pReadCache + 0x1000))
+#define FAV_PATH_LEN  256
 #define COVER_BUF     (pReadCache + 0x10000)
+
+char UI_launch_path[512] EWRAM_BSS;
+static u32 fav_hash[UI_MAX_FAV] EWRAM_BSS;
+static u32 fav_count;
+static u32 fav_loaded;
 
 //---------------------------------------------------------------------------------
 static u32 ui_valid;
@@ -63,6 +77,14 @@ static u32 ui_rest;
 static u32 ui_cover_pending;
 static u32 ui_clock_tick;
 static u32 ui_clock_last = 0xFFFF;
+static u32 ui_letter_timer;
+static char ui_letter;
+
+//What the list shows: the current folder, or a list of full paths.
+static const char *col_base;
+static u32 col_stride;
+static u32 col_count;
+static const char *col_title;
 
 static const u16 card_colors[] = {
 	RGB(18,5,6),  RGB(5,10,20), RGB(4,14,9),  RGB(17,10,3),
@@ -149,21 +171,56 @@ static void ui_wrap(const char *str, int x, int y, u32 maxpx, u32 maxlines, u32 
 	}
 }
 
+//An ASCII character drawn 3x size.
+static void ui_big_char(char ch, int x, int y, u16 c)
+{
+	u32 row, bit;
+	for(row = 0; row < 12; row++){
+		u8 bits = ASC_DATA[(u8)ch * 12 + row];
+		for(bit = 0; bit < 8; bit++)
+			if(bits & (0x80 >> bit)) ui_fill(x + bit * 3, y + row * 3, 3, 3, c);
+	}
+}
+
 //---------------------------------------------------------------------------------
 //Items
 static u32 ui_total(void)
 {
-	return folder_total + game_total_SD;
+	return col_base ? col_count : folder_total + game_total_SD;
+}
+
+static const char *ui_col_path(u32 idx)
+{
+	return col_base + idx * col_stride;
 }
 
 static const char *ui_item_name(u32 idx, u32 *is_folder)
 {
+	if(col_base){
+		const char *p = strrchr(ui_col_path(idx), '/');
+		*is_folder = 0;
+		return p ? p + 1 : ui_col_path(idx);
+	}
 	if(idx < folder_total){
 		*is_folder = 1;
 		return pFolder[idx].filename;
 	}
 	*is_folder = 0;
 	return pFilename_buffer[idx - folder_total].filename;
+}
+
+//Full path of an item.
+static void ui_item_path(u32 idx, char *out, u32 outsize)
+{
+	u32 is_folder;
+	if(col_base){
+		strncpy(out, ui_col_path(idx), outsize - 1);
+		out[outsize - 1] = 0;
+		return;
+	}
+	const char *name = ui_item_name(idx, &is_folder);
+	if(!strcmp(currentpath, "/")) snprintf(out, outsize, "/%s", name);
+	else snprintf(out, outsize, "%s/%s", currentpath, name);
 }
 
 //Name without the extension, for display.
@@ -191,17 +248,114 @@ static u32 ui_is_gba(const char *name)
 static u32 ui_hash(const char *s)
 {
 	u32 h = 2166136261u;
-	while(*s){ h ^= (u8)*s++; h *= 16777619u; }
+	while(*s){
+		u8 c = *s++;
+		if(c >= 'a' && c <= 'z') c -= 32;    //FAT names are case-insensitive
+		h ^= c; h *= 16777619u;
+	}
 	return h;
 }
 
+//Sort letter of an item: A-Z, or '#' for anything else. A "0123 - " prefix is skipped.
+static char ui_letter_of(u32 idx)
+{
+	u32 is_folder;
+	const char *s = ui_item_name(idx, &is_folder);
+	if(s[0] >= '0' && s[0] <= '9' && s[1] >= '0' && s[1] <= '9' && s[2] >= '0' && s[2] <= '9'){
+		const char *p = s;
+		while(*p >= '0' && *p <= '9') p++;
+		while(*p == ' ' || *p == '-' || *p == '_' || *p == '.') p++;
+		if(*p) s = p;
+	}
+	char c = s[0];
+	if(c >= 'a' && c <= 'z') c -= 32;
+	return (c >= 'A' && c <= 'Z') ? c : '#';
+}
+
 //---------------------------------------------------------------------------------
-//Icons (6x9, drawn left of the name)
-static void ui_icon(u32 is_folder, const char *name, int x, int y, u32 selected)
+//Favorites
+static u32 fav_read(void)
+{
+	FIL f;
+	u32 n = 0;
+	if(f_open(&f, FAVORITES_FILE, FA_READ) != FR_OK) return 0;
+	while(n < UI_MAX_FAV){
+		char *line = FAV_BUF + n * FAV_PATH_LEN;
+		if(!f_gets(line, FAV_PATH_LEN, &f)) break;
+		u32 len = strlen(line);
+		while(len && (line[len-1] == '\n' || line[len-1] == '\r' || line[len-1] == ' ')) line[--len] = 0;
+		if(line[0] == '/') n++;
+	}
+	f_close(&f);
+	return n;
+}
+
+static void fav_write(u32 n)
+{
+	FIL f;
+	u32 i;
+	if(f_open(&f, FAVORITES_FILE, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return;
+	for(i = 0; i < n; i++){
+		f_puts(FAV_BUF + i * FAV_PATH_LEN, &f);
+		f_puts("\n", &f);
+	}
+	f_close(&f);
+}
+
+static void fav_rehash(u32 n)
+{
+	u32 i;
+	for(i = 0; i < n; i++) fav_hash[i] = ui_hash(FAV_BUF + i * FAV_PATH_LEN);
+	fav_count = n;
+	fav_loaded = 1;
+}
+
+static u32 ui_is_fav(u32 idx)
+{
+	char path[MAX_path_len + 4];
+	u32 i, h;
+	if(!fav_loaded) fav_rehash(fav_read());
+	if(!fav_count) return 0;
+	ui_item_path(idx, path, sizeof(path));
+	h = ui_hash(path);
+	for(i = 0; i < fav_count; i++)
+		if(fav_hash[i] == h) return 1;
+	return 0;
+}
+
+//Removes path from the favorites if it is there, otherwise adds it.
+static void fav_toggle_path(const char *path)
+{
+	u32 n = fav_read(), i;
+	for(i = 0; i < n; i++)
+		if(!strcasecmp(FAV_BUF + i * FAV_PATH_LEN, path)) break;
+	if(i < n){
+		memmove(FAV_BUF + i * FAV_PATH_LEN, FAV_BUF + (i + 1) * FAV_PATH_LEN, (n - i - 1) * FAV_PATH_LEN);
+		n--;
+	}
+	else if(n < UI_MAX_FAV && strlen(path) < FAV_PATH_LEN){
+		strcpy(FAV_BUF + n * FAV_PATH_LEN, path);
+		n++;
+	}
+	fav_write(n);
+	fav_rehash(n);
+}
+
+//---------------------------------------------------------------------------------
+//Icons (8x9, drawn left of the name)
+static const u8 star_icon[7] = { 0x10, 0x10, 0xFE, 0x7C, 0x38, 0x6C, 0x44 };
+
+static void ui_icon(u32 idx, u32 is_folder, const char *name, int x, int y, u32 selected)
 {
 	if(is_folder){
 		ui_fill(x, y + 2, 3, 1, C_ACCENT);
 		ui_fill(x, y + 3, 8, 6, C_ACCENT);
+	}
+	else if(ui_is_fav(idx)){
+		u32 r, b;
+		for(r = 0; r < 7; r++)
+			for(b = 0; b < 7; b++)
+				if(star_icon[r] & (0x80 >> b)) ui_fill(x + b, y + 2 + r, 1, 1, C_FAV);
 	}
 	else if(ui_is_gba(name)){
 		u16 c = selected ? C_ACCENT : C_DIM;
@@ -225,7 +379,7 @@ static void ui_draw_row(u32 line, u32 show_offset, u32 file_select)
 	u32 idx = show_offset + line;
 	u32 selected = (line == file_select);
 
-	ui_fill(0, y, LIST_W, ROW_H, selected ? C_SEL_BG : C_BG);
+	ui_fill(0, y, LIST_W - 3, ROW_H, selected ? C_SEL_BG : C_BG);
 	if(idx >= ui_total()) return;
 
 	u32 is_folder;
@@ -234,8 +388,15 @@ static void ui_draw_row(u32 line, u32 show_offset, u32 file_select)
 	ui_display_name(name, is_folder, disp, sizeof(disp));
 
 	if(selected) ui_fill(0, y, 2, ROW_H, C_ACCENT);
-	ui_icon(is_folder, name, 4, y + 1, selected);
-	ui_text(disp, TEXT_X, y + 1, LIST_W - TEXT_X - 2, selected ? C_SEL_TEXT : (is_folder ? C_TEXT : RGB(22,22,24)));
+	ui_icon(idx, is_folder, name, 4, y + 1, selected);
+	ui_text(disp, TEXT_X, y + 1, LIST_W - TEXT_X - 4, selected ? C_SEL_TEXT : (is_folder ? C_TEXT : RGB(22,22,24)));
+}
+
+static void ui_draw_rows(u32 show_offset, u32 file_select)
+{
+	u32 line;
+	for(line = 0; line < ROWS; line++)
+		ui_draw_row(line, show_offset, file_select);
 }
 
 static void ui_draw_footer(u32 show_offset, u32 file_select)
@@ -246,6 +407,7 @@ static void ui_draw_footer(u32 show_offset, u32 file_select)
 	sprintf(msg, "%lu / %lu", total ? show_offset + file_select + 1 : 0, total);
 	ui_text(msg, 6, FOOTER_Y, LIST_W - 8, C_DIM);
 	//scroll position bar
+	ui_fill(LIST_W - 2, ROW_Y0, 1, ROWS * ROW_H, C_BG);
 	if(total > ROWS){
 		int span = ROWS * ROW_H;
 		int bar = span * ROWS / total;
@@ -256,18 +418,27 @@ static void ui_draw_footer(u32 show_offset, u32 file_select)
 	}
 }
 
+static void ui_draw_letter(void)
+{
+	int x = (LIST_W - 36) / 2, y = ROW_Y0 + (ROWS * ROW_H - 44) / 2;
+	ui_fill(x - 1, y - 1, 38, 46, C_ACCENT);
+	ui_fill(x, y, 36, 44, C_HEADER);
+	ui_big_char(ui_letter, x + 9, y + 4, C_SEL_TEXT);   //glyphs are 6 columns wide
+}
+
 static void ui_draw_header(void)
 {
 	char title[100];
 	ui_fill(0, 0, SCR_W, HEADER_H - 1, C_HEADER);
 	ui_fill(0, HEADER_H - 1, SCR_W, 1, C_LINE);
 	const char *p = strrchr(currentpath, '/');
-	if(!p || !p[1]) strcpy(title, "SD CARD");
+	if(col_base) strcpy(title, col_title);
+	else if(!p || !p[1]) strcpy(title, "SD CARD");
 	else{
 		strncpy(title, p + 1, sizeof(title) - 1);
 		title[sizeof(title) - 1] = 0;
 	}
-	ui_fill(4, 4, 2, 7, C_ACCENT);
+	ui_fill(4, 4, 2, 7, col_base ? C_FAV : C_ACCENT);
 	ui_text(title, 10, 2, 190, C_TEXT);
 	ui_clock_last = 0xFFFF;
 }
@@ -323,7 +494,7 @@ static void ui_draw_card(const char *disp, const char *name, u32 is_folder)
 static void ui_draw_info(u32 idx)
 {
 	char disp[100];
-	char msg[40];
+	char msg[MAX_path_len];
 	u32 is_folder;
 
 	ui_fill(PANEL_X, INFO_Y - 2, PANEL_W, SCR_H - INFO_Y + 2, C_PANEL);
@@ -335,6 +506,15 @@ static void ui_draw_info(u32 idx)
 
 	if(is_folder)
 		strcpy(msg, "Folder");
+	else if(col_base){
+		//folder the game is in
+		const char *path = ui_col_path(idx);
+		u32 len = name - path;
+		if(len > 1) len--;
+		if(len >= sizeof(msg)) len = sizeof(msg) - 1;
+		memcpy(msg, path, len);
+		msg[len] = 0;
+	}
 	else{
 		u32 size = pFilename_buffer[idx - folder_total].filesize;
 		const char *ext = ui_ext(name);
@@ -350,12 +530,12 @@ static void ui_draw_info(u32 idx)
 }
 
 //Reads the 4-letter game code from a GBA ROM header. Returns 0 if there is none.
-static u32 ui_game_code(const char *name, char code[5])
+static u32 ui_game_code(const char *path, char code[5])
 {
 	FIL f;
 	UINT br;
 	u32 i;
-	if(f_open(&f, name, FA_READ) != FR_OK) return 0;
+	if(f_open(&f, path, FA_READ) != FR_OK) return 0;
 	f_lseek(&f, 0xAC);
 	if(f_read(&f, code, 4, &br) != FR_OK) br = 0;
 	f_close(&f);
@@ -405,6 +585,7 @@ static void ui_show_cover(u32 idx)
 {
 	u32 is_folder;
 	char disp[100];
+	char path[MAX_path_len + 4];
 	char code[5];
 	u32 w, h;
 
@@ -412,8 +593,9 @@ static void ui_show_cover(u32 idx)
 	if(idx >= ui_total()) return;
 	const char *name = ui_item_name(idx, &is_folder);
 	ui_display_name(name, is_folder, disp, sizeof(disp));
+	ui_item_path(idx, path, sizeof(path));
 
-	if(!is_folder && ui_is_gba(name) && ui_game_code(name, code)){
+	if(!is_folder && ui_is_gba(name) && ui_game_code(path, code)){
 		if(ui_load_cover(code, &w, &h)){
 			int x = COVER_CX - w / 2;
 			int y = COVER_Y + (UI_COVER_MAX_H - h) / 2;
@@ -460,11 +642,11 @@ static void ui_draw_clock(void)
 void UI_browser_reset(void)
 {
 	ui_valid = 0;
+	ui_letter_timer = 0;
 }
 
 void UI_browser_update(u32 show_offset, u32 file_select)
 {
-	u32 line;
 	u32 moved = 0;
 
 	if(!ui_valid){
@@ -472,15 +654,13 @@ void UI_browser_update(u32 show_offset, u32 file_select)
 		ui_fill(LIST_W, HEADER_H, 1, SCR_H - HEADER_H, C_LINE);
 		ui_fill(PANEL_X, HEADER_H, PANEL_W, SCR_H - HEADER_H, C_PANEL);
 		ui_draw_header();
+		ui_draw_rows(show_offset, file_select);
 		if(ui_total() == 0)
-			ui_text("No files here", 8, ROW_Y0 + 2, LIST_W - 10, C_DIM);
-		for(line = 0; line < ROWS; line++)
-			ui_draw_row(line, show_offset, file_select);
+			ui_text(col_base ? "Nothing here yet" : "No files here", 8, ROW_Y0 + 2, LIST_W - 10, C_DIM);
 		moved = 1;
 	}
 	else if(show_offset != ui_offset){
-		for(line = 0; line < ROWS; line++)
-			ui_draw_row(line, show_offset, file_select);
+		ui_draw_rows(show_offset, file_select);
 		moved = 1;
 	}
 	else if(file_select != ui_select){
@@ -498,6 +678,7 @@ void UI_browser_update(u32 show_offset, u32 file_select)
 			ui_rest = 0;
 		}
 	}
+	if(ui_letter_timer) ui_draw_letter();
 	ui_valid = 1;
 	ui_offset = show_offset;
 	ui_select = file_select;
@@ -505,6 +686,8 @@ void UI_browser_update(u32 show_offset, u32 file_select)
 
 void UI_browser_idle(u32 show_offset, u32 file_select)
 {
+	if(ui_letter_timer && --ui_letter_timer == 0)
+		ui_draw_rows(show_offset, file_select);
 	if(ui_cover_pending && ++ui_rest >= COVER_DELAY){
 		ui_cover_pending = 0;
 		ui_show_cover(show_offset + file_select);
@@ -513,4 +696,167 @@ void UI_browser_idle(u32 show_offset, u32 file_select)
 		ui_clock_tick = 30;
 		ui_draw_clock();
 	}
+}
+
+//---------------------------------------------------------------------------------
+static void ui_set_index(u32 idx, u32 *show_offset, u32 *file_select)
+{
+	u32 total = ui_total();
+	u32 off = idx;
+	if(total > ROWS && off > total - ROWS) off = total - ROWS;
+	if(total <= ROWS) off = 0;
+	*show_offset = off;
+	*file_select = idx - off;
+}
+
+void UI_jump_letter(u32 *show_offset, u32 *file_select, int dir)
+{
+	u32 total = ui_total();
+	u32 idx = *show_offset + *file_select;
+	if(total < 2 || idx >= total) return;
+	char cur = ui_letter_of(idx);
+
+	if(dir > 0){
+		while(idx + 1 < total && ui_letter_of(idx + 1) == cur) idx++;
+		if(idx + 1 >= total) return;      //already in the last group
+		idx++;
+	}
+	else{
+		//to the start of this group, or of the previous one if already there
+		if(idx && ui_letter_of(idx - 1) == cur){
+			while(idx && ui_letter_of(idx - 1) == cur) idx--;
+		}
+		else if(idx){
+			idx--;
+			cur = ui_letter_of(idx);
+			while(idx && ui_letter_of(idx - 1) == cur) idx--;
+		}
+	}
+	ui_letter = ui_letter_of(idx);
+	ui_letter_timer = LETTER_TIME;
+	ui_set_index(idx, show_offset, file_select);
+}
+
+void UI_fav_toggle(u32 show_offset, u32 file_select)
+{
+	char path[MAX_path_len + 4];
+	u32 is_folder;
+	u32 idx = show_offset + file_select;
+	if(idx >= ui_total()) return;
+	ui_item_name(idx, &is_folder);
+	if(is_folder) return;
+	ui_item_path(idx, path, sizeof(path));
+	fav_toggle_path(path);
+	if(file_select < ROWS) ui_draw_row(file_select, show_offset, file_select);
+}
+
+//---------------------------------------------------------------------------------
+//Start menu, drawn over the right panel.
+u32 UI_start_menu(u32 show_offset, u32 file_select)
+{
+	static const char *items[] = { "Favorites", "Recently played", "NOR flash games", "Settings", "Delete file" };
+	static const u8 picks[] = { UI_PICK_FAV, UI_PICK_RECENT, UI_PICK_NOR, UI_PICK_SET, UI_PICK_DELETE };
+	u32 is_folder = 1;
+	u32 idx = show_offset + file_select;
+	if(idx < ui_total()) ui_item_name(idx, &is_folder);
+	u32 count = is_folder ? 4 : 5;        //"Delete file" only when a file is selected
+	u32 sel = 0, redraw = 1, i;
+
+	ui_fill(PANEL_X, HEADER_H, PANEL_W, SCR_H - HEADER_H, C_PANEL);
+	ui_fill(PANEL_X + 4, HEADER_H + 4, 2, 7, C_ACCENT);
+	ui_text("MENU", PANEL_X + 10, HEADER_H + 2, PANEL_W - 12, C_DIM);
+	while(1){
+		if(redraw){
+			for(i = 0; i < count; i++){
+				int y = HEADER_H + 20 + i * 18;
+				u16 tc = (i == 4) ? RGB(31,12,10) : (i == sel ? C_SEL_TEXT : C_TEXT);
+				ui_fill(PANEL_X + 2, y - 3, PANEL_W - 4, 17, i == sel ? C_SEL_BG : C_PANEL);
+				if(i == sel) ui_fill(PANEL_X + 2, y - 3, 2, 17, C_ACCENT);
+				ui_text(items[i], PANEL_X + 9, y, PANEL_W - 12, tc);
+			}
+			redraw = 0;
+		}
+		VBlankIntrWait();
+		scanKeys();
+		u16 down = keysDown();
+		u16 rep = keysDownRepeat();
+		if(rep & KEY_DOWN){ sel = (sel + 1) % count; redraw = 1; }
+		else if(rep & KEY_UP){ sel = (sel + count - 1) % count; redraw = 1; }
+		else if(down & KEY_A) return picks[sel];
+		else if(down & (KEY_B | KEY_START)) return UI_PICK_NONE;
+	}
+}
+
+//---------------------------------------------------------------------------------
+//Full-screen list of paths, same look as the browser.
+static u32 ui_run_list(const char *title, const char *paths, u32 stride, u32 count, u32 is_fav)
+{
+	u32 off = 0, sel = 0;
+	u32 total;
+	u32 result = 0xBB;
+
+	col_base = paths;
+	col_stride = stride;
+	col_count = count;
+	col_title = title;
+	ui_valid = 0;
+	ui_letter_timer = 0;
+	setRepeat(10, 3);
+	while(1){
+		total = col_count;
+		UI_browser_update(off, sel);
+		VBlankIntrWait();
+		VBlankIntrWait();
+		UI_browser_idle(off, sel);
+		scanKeys();
+		u16 down = keysDown();
+		u16 rep = keysDownRepeat();
+		u32 idx = off + sel;
+		if(rep & KEY_DOWN){
+			if(idx + 1 < total){ if(sel < ROWS - 1) sel++; else off++; }
+		}
+		else if(rep & KEY_UP){
+			if(sel) sel--; else if(off) off--;
+		}
+		else if(rep & KEY_RIGHT){
+			if(total){ idx = (idx + ROWS < total) ? idx + ROWS : total - 1; ui_set_index(idx, &off, &sel); }
+		}
+		else if(rep & KEY_LEFT){
+			idx = (idx > ROWS) ? idx - ROWS : 0; ui_set_index(idx, &off, &sel);
+		}
+		else if((down & KEY_A) && total){
+			result = idx;
+			break;
+		}
+		else if(down & KEY_B)
+			break;
+		else if((down & KEY_SELECT) && is_fav && total){
+			//remove from the favorites
+			fav_toggle_path(ui_col_path(idx));
+			col_count = fav_read();
+			if(off + sel >= col_count && (off + sel)) { if(sel) sel--; else off--; }
+			if(off && off + ROWS > col_count) off = (col_count > ROWS) ? col_count - ROWS : 0;
+			ui_valid = 0;
+		}
+	}
+	col_base = 0;
+	ui_valid = 0;
+	setRepeat(5, 1);
+	return result;
+}
+
+u32 UI_show_list(const char *title, const char *paths, u32 stride, u32 count)
+{
+	return ui_run_list(title, paths, stride, count, 0);
+}
+
+u32 UI_show_favorites(void)
+{
+	u32 n = fav_read();
+	fav_rehash(n);
+	u32 r = ui_run_list("Favorites", FAV_BUF, FAV_PATH_LEN, n, 1);
+	if(r == 0xBB) return 0xBB;
+	strncpy(UI_launch_path, FAV_BUF + r * FAV_PATH_LEN, sizeof(UI_launch_path) - 1);
+	UI_launch_path[sizeof(UI_launch_path) - 1] = 0;
+	return UI_PLAY_PATH;
 }

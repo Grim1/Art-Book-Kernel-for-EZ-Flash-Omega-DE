@@ -8,10 +8,12 @@ Layout (matches the official ezkernelnew.bin):
 The header title, game code and maker are set the way the official kernel
 has them, and the header checksum is recomputed.
 """
+import re
 import sys
 from pathlib import Path
 
 KERNEL_SLOT = 0x100000  # image.bin is mapped at 0x08100000
+EWRAM_LIMIT = 0x0203FBF8  # POGO_ARGS_ADDR
 
 
 def main() -> int:
@@ -19,6 +21,15 @@ def main() -> int:
     gba = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "omega-de-kernel-main.gba"
     image = Path(sys.argv[2]) if len(sys.argv) > 2 else root / "image.bin"
     out = Path(sys.argv[3]) if len(sys.argv) > 3 else root / "out" / "ezkernelnew.bin"
+
+    # EWRAM data must end below the plugin arguments at 0x0203FBF8 (and the
+    # 256 KB end of EWRAM, past which addresses wrap onto the start of it).
+    mapfile = root / "build" / (gba.stem + ".map")
+    if mapfile.exists():
+        m = re.search(r"(0x[0-9a-fA-F]+)\s+__sbss_end__", mapfile.read_text(errors="replace"))
+        if m and int(m.group(1), 16) > EWRAM_LIMIT:
+            print(f"ERROR: EWRAM data ends at {m.group(1)}, past {EWRAM_LIMIT:#x}.")
+            return 1
 
     code = bytearray(gba.read_bytes())
     if len(code) > KERNEL_SLOT:

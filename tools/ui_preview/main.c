@@ -1,10 +1,11 @@
-//UI preview ROM: runs the real ui_browser.c and draw.c with a fake SD card,
-//so the browser screen can be checked in mGBA without Omega hardware.
-//It draws a few scenes; build_preview.ps1 dumps VRAM at each scene_ready() via mGBA's GDB stub.
+//UI preview ROM: runs the real ui_browser.c and draw.c with a fake SD card and
+//scripted button presses, so the browser can be checked in mGBA without Omega
+//hardware. build_preview.ps1 dumps VRAM at each scene_ready() via mGBA's GDB stub.
 #include <gba_base.h>
 #include <gba_video.h>
 #include <gba_interrupt.h>
 #include <gba_systemcalls.h>
+#include <gba_input.h>
 #include <string.h>
 
 #include "ez_define.h"
@@ -12,6 +13,8 @@
 #include "ezkernel.h"
 #include "ui_browser.h"
 #include "test_cover.h"
+
+#define SCENES 8      //must match build_preview.ps1
 
 u8 pReadCache[MAX_pReadCache_size] EWRAM_BSS;
 FM_FILE_FS pFilename_buffer[MAX_files] EWRAM_BSS;
@@ -41,27 +44,38 @@ static const struct { const char *name; const char *code; u32 size; } files[] = 
 static const u8 *f_data;
 static u32 f_len, f_pos;
 static u8 rom_header[0xB0];
+static char fav_file[2048] = "/GBA/Golden Sun.gba\n/GBA/RPG/Mother 3 (Japan) [T-En by Tomato].gba\n/GBA/Tetris Worlds.gba\n";
+static u32 writing;
 
 FRESULT f_open(FIL *fp, const TCHAR *path, BYTE mode)
 {
 	u32 i;
-	(void)fp; (void)mode;
-	if(!strcmp(path, COVERS_FOLDER "/" COVER_CODE ".cov")){
-		f_data = test_cover; f_len = sizeof(test_cover); f_pos = 0;
+	(void)fp;
+	writing = 0;
+	f_pos = 0;
+	if(!strcmp(path, FAVORITES_FILE)){
+		if(mode & FA_CREATE_ALWAYS){ fav_file[0] = 0; writing = 1; }
+		f_data = (const u8*)fav_file; f_len = strlen(fav_file);
 		return FR_OK;
 	}
+	if(!strcmp(path, COVERS_FOLDER "/" COVER_CODE ".cov")){
+		f_data = test_cover; f_len = sizeof(test_cover);
+		return FR_OK;
+	}
+	const char *base = strrchr(path, '/');
+	base = base ? base + 1 : path;
 	for(i = 0; i < sizeof(files) / sizeof(files[0]); i++){
-		if(!strcmp(path, files[i].name)){
+		if(!strcmp(base, files[i].name)){
 			memset(rom_header, 0, sizeof(rom_header));
 			memcpy(rom_header + 0xAC, files[i].code, strlen(files[i].code));
-			f_data = rom_header; f_len = sizeof(rom_header); f_pos = 0;
+			f_data = rom_header; f_len = sizeof(rom_header);
 			return FR_OK;
 		}
 	}
 	return FR_NO_FILE;
 }
 FRESULT f_lseek(FIL *fp, FSIZE_t ofs) { (void)fp; f_pos = ofs; return FR_OK; }
-FRESULT f_close(FIL *fp) { (void)fp; return FR_OK; }
+FRESULT f_close(FIL *fp) { (void)fp; writing = 0; return FR_OK; }
 FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br)
 {
 	(void)fp;
@@ -72,6 +86,24 @@ FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br)
 	*br = btr;
 	return FR_OK;
 }
+TCHAR *f_gets(TCHAR *buff, int len, FIL *fp)
+{
+	int n = 0;
+	(void)fp;
+	while(n < len - 1 && f_pos < f_len){
+		char c = f_data[f_pos++];
+		buff[n++] = c;
+		if(c == '\n') break;
+	}
+	buff[n] = 0;
+	return n ? buff : 0;
+}
+int f_puts(const TCHAR *str, FIL *fp)
+{
+	(void)fp;
+	if(writing) strncat(fav_file, str, sizeof(fav_file) - strlen(fav_file) - 1);
+	return strlen(str);
+}
 
 //--- fake RTC: 21:47 ---------------------------------------------------------
 void rtc_enable(void) {}
@@ -79,9 +111,37 @@ void rtc_disenable(void) {}
 int rtc_gettime(u8 *data) { data[0] = 0x21; data[1] = 0x47; data[2] = 0; return 0; }
 void wait_btn(void) {}
 
-//-----------------------------------------------------------------------------
+//--- scripted buttons --------------------------------------------------------
+//Each step: wait `frames` scanKeys() calls with no button, take scene `snap`
+//(0 = none), then press `keys` for one call.
+typedef struct { u8 frames; u8 snap; u16 keys; } step;
+static const step *script;
+static u32 script_pos, script_wait, script_snapped;
+static u16 cur_keys;
+
 void __attribute__((noinline)) scene_ready(u32 n) { __asm__ volatile("" :: "r"(n)); }
 
+static void run_script(const step *s) { script = s; script_pos = 0; script_wait = 0; script_snapped = 0; }
+
+void scanKeys(void)
+{
+	cur_keys = 0;
+	if(!script) return;
+	const step *s = &script[script_pos];
+	if(script_wait < s->frames){ script_wait++; return; }
+	if(s->snap && !script_snapped){ scene_ready(s->snap); script_snapped = 1; }
+	cur_keys = s->keys;
+	script_pos++;
+	script_wait = 0;
+	script_snapped = 0;
+}
+u16 keysDown(void) { return cur_keys; }
+u16 keysDownRepeat(void) { return cur_keys; }
+u16 keysUp(void) { return 0; }
+u16 keysHeld(void) { return cur_keys; }
+void setRepeat(int SetDelay, int SetRepeat) { (void)SetDelay; (void)SetRepeat; }
+
+//-----------------------------------------------------------------------------
 static void run(u32 offset, u32 select, u32 frames)
 {
 	UI_browser_update(offset, select);
@@ -91,9 +151,13 @@ static void run(u32 offset, u32 select, u32 frames)
 	}
 }
 
+static const step menu_script[] = { { 4, 6, KEY_DOWN }, { 2, 0, KEY_B } };
+static const step fav_script[]  = { { 12, 7, KEY_DOWN }, { 2, 0, KEY_B } };
+static const step recent_script[] = { { 12, 8, KEY_B } };
+
 int main(void)
 {
-	u32 i;
+	u32 i, off, sel;
 	irqInit();
 	irqEnable(IRQ_VBLANK);
 	SetMode(MODE_3 | BG2_ENABLE);
@@ -108,9 +172,22 @@ int main(void)
 
 	UI_browser_reset();
 	run(0, 0, 30); scene_ready(1);   //folder
-	run(0, 4, 30); scene_ready(2);   //game with a cover
+	run(0, 4, 30); scene_ready(2);   //game with a cover (and a favorite)
 	run(0, 5, 30); scene_ready(3);   //game without a cover: generated card
 	run(3, 6, 30); scene_ready(4);   //scrolled, long name
-	run(4, 9, 30); scene_ready(5);   //non-GBA file
+	off = 3; sel = 6;                //R: jump to the next letter
+	UI_jump_letter(&off, &sel, 1);
+	run(off, sel, 8); scene_ready(5);
+
+	run_script(menu_script);
+	UI_start_menu(off, sel);
+	UI_browser_reset();
+
+	run_script(fav_script);
+	UI_show_favorites();
+
+	static char recent[3][512] = { "/GBA/Metroid Fusion.gba", "/GBA/Wario Land 4.gba", "/GBA/Zelda DX.gb" };
+	run_script(recent_script);
+	UI_show_list("Recently played", (const char*)recent, 512, 3);
 	while(1) VBlankIntrWait();
 }
