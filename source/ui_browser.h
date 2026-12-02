@@ -52,4 +52,11 @@ void UI_note_launch(const char *dir, const char *name);
 //show_offset/file_select follow the game shown when it closes.
 u32 UI_details(u32 *show_offset, u32 *file_select);
 
+//Play time: a game's start is kept in SESSION_FILE; the next kernel start adds the
+//time since then to that game, unless it is longer than SESSION_MAX_SEC.
+#define SESSION_FILE      "/SYSTEM/SESSION.BIN"
+#define SESSION_MAX_SEC   (6 * 3600)
+//Call once at boot, after the SD card is mounted.
+void UI_session_finish(void);
+
 #endif

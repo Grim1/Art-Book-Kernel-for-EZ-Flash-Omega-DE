@@ -95,6 +95,7 @@ FRESULT f_stat(const TCHAR *path, FILINFO *fno)
 	return FR_OK;
 }
 DWORD get_fattime(void) { return 0; }
+FRESULT f_unlink(const TCHAR *path) { (void)path; return FR_OK; }
 FRESULT f_lseek(FIL *fp, FSIZE_t ofs) { (void)fp; f_pos = ofs; return FR_OK; }
 FRESULT f_close(FIL *fp) { (void)fp; writing = 0; return FR_OK; }
 FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br)

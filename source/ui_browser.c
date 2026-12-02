@@ -940,6 +940,62 @@ static int gd_save(const GAME_REC *rec, int index)
 	return index;
 }
 
+//---------------------------------------------------------------------------------
+//Play time. Starting a game writes SESSION_FILE (game key + start time). The next
+//time the kernel starts - after the in-game menu hotkey, or after switching off and
+//on again to store the save - the time since then is added to the game's play time.
+//Sessions longer than SESSION_MAX_SEC are dropped: the cart was probably left off.
+typedef struct {
+	char magic[4];      //"PLAY"
+	char key[8];
+	u32 start;          //FAT date/time
+} SESSION_REC;
+
+//FAT date/time to seconds since 1980-01-01. Returns 0 for an invalid date.
+static u32 fat_to_sec(u32 ts)
+{
+	static const u16 days_before[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+	u32 d = ts >> 16, t = ts & 0xFFFF;
+	u32 year = d >> 9, month = (d >> 5) & 15, day = d & 31;
+	if(month < 1 || month > 12 || day < 1) return 0;
+	u32 days = year * 365 + (year + 3) / 4 + days_before[month - 1] + day - 1;
+	if(month > 2 && (year & 3) == 0) days++;          //1980 + year is a leap year
+	return days * 86400 + (t >> 11) * 3600 + ((t >> 5) & 63) * 60 + (t & 31) * 2;
+}
+
+static void session_start(const char key[8])
+{
+	FIL f;
+	UINT bw;
+	SESSION_REC s;
+	memcpy(s.magic, "PLAY", 4);
+	memcpy(s.key, key, 8);
+	s.start = get_fattime();
+	if(f_open(&f, SESSION_FILE, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return;
+	f_write(&f, &s, sizeof(s), &bw);
+	f_close(&f);
+}
+
+void UI_session_finish(void)
+{
+	FIL f;
+	UINT br = 0;
+	SESSION_REC s;
+	GAME_REC rec;
+	if(f_open(&f, SESSION_FILE, FA_READ) != FR_OK) return;
+	f_read(&f, &s, sizeof(s), &br);
+	f_close(&f);
+	f_unlink(SESSION_FILE);
+	if(br != sizeof(s) || memcmp(s.magic, "PLAY", 4)) return;
+
+	u32 start = fat_to_sec(s.start);
+	u32 now = fat_to_sec(get_fattime());
+	if(!start || now <= start || now - start > SESSION_MAX_SEC) return;
+	int idx = gd_find(s.key, &rec);
+	rec.play_sec += now - start;
+	gd_save(&rec, idx);
+}
+
 void UI_note_launch(const char *dir, const char *name)
 {
 	char path[MAX_path_len + 4];
@@ -954,6 +1010,7 @@ void UI_note_launch(const char *dir, const char *name)
 	if(rec.launches < 0xFFFF) rec.launches++;
 	rec.last_played = get_fattime();
 	gd_save(&rec, idx);
+	session_start(key);
 }
 
 //---------------------------------------------------------------------------------

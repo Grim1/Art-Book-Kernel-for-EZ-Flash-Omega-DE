@@ -2011,6 +2011,7 @@ int main(void) {
 	VBlankIntrWait();	
 	
 	Ensure_system_folders();
+	UI_session_finish();
 	Check_save_flag();
 
 	f_chdir("/");
