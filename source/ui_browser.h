@@ -4,17 +4,28 @@
 #include <gba_base.h>
 
 //Palette shared by all the new screens
-#define C_BG          RGB(3,3,5)
-#define C_PANEL       RGB(5,5,8)
-#define C_HEADER      RGB(1,1,2)
-#define C_LINE        RGB(9,9,13)
-#define C_ACCENT      RGB(31,19,6)
-#define C_TEXT        RGB(27,27,28)
-#define C_DIM         RGB(14,14,17)
-#define C_SEL_BG      RGB(9,10,16)
-#define C_SEL_TEXT    RGB(31,31,31)
-#define C_SHADOW      RGB(0,0,1)
-#define C_FAV         RGB(31,26,4)
+#define C_BG          RGB(3,3,5)
+
+#define C_PANEL       RGB(5,5,8)
+
+#define C_HEADER      RGB(1,1,2)
+
+#define C_LINE        RGB(9,9,13)
+
+#define C_ACCENT      RGB(31,19,6)
+
+#define C_TEXT        RGB(27,27,28)
+
+#define C_DIM         RGB(14,14,17)
+
+#define C_SEL_BG      RGB(9,10,16)
+
+#define C_SEL_TEXT    RGB(31,31,31)
+
+#define C_SHADOW      RGB(0,0,1)
+
+#define C_FAV         RGB(31,26,4)
+
 
 //"Art Book" SD card browser: game list on the left, cover and info on the right.
 
@@ -85,5 +96,21 @@ u32 UI_wrap(const char *str, int x, int y, u32 maxpx, u32 maxlines, u32 lineh, u
 //Header bar with the title and clock; call UI_clock_update every other frame after.
 void UI_header(const char *title);
 void UI_clock_update(void);
+
+//Pop-ups: a box in the middle of the screen with a title, `lines` lines of text and
+//a button hint strip. UI_dialog_ask waits for A (1) or B (0).
+void UI_dialog(const char *title, u32 lines);
+void UI_dialog_line(u32 line, const char *text, u16 color);
+u32 UI_dialog_wrap(u32 line, const char *text, u32 maxlines, u16 color);
+void UI_dialog_hint(const char *hint);
+u32 UI_dialog_ask(void);
+//Bar along the bottom of the screen: a message, or a label with a progress bar.
+void UI_status(const char *text, u16 color);
+void UI_progress(const char *label, u32 done, u32 total);
+//Full screen message (loading a game).
+void UI_loading(const char *text);
+
+#define C_GOOD        RGB(8,26,10)
+#define C_BAD         RGB(31,8,6)
 
 #endif

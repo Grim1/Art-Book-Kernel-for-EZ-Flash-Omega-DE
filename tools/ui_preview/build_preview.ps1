@@ -22,7 +22,7 @@ export PATH=`$DEVKITARM/bin:`$DEVKITPRO/tools/bin:`$PATH
 cd '$u/tools/ui_preview'
 arm-none-eabi-gcc -mthumb -mthumb-interwork -mcpu=arm7tdmi -Os -Wall -specs=gba.specs \
   -I. -I'$u/source' -I'$u/source/ff15' -I`$DEVKITPRO/libgba/include \
-  main.c '$u/source/ui_browser.c' '$u/source/draw.c' '$u/source/ui_settings.c' \
+  main.c '$u/source/ui_browser.c' '$u/source/draw.c' '$u/source/ui_settings.c' '$u/source/ui_dialog.c' '$u/source/showcht.c' \
   '$u/source/lang.c' \
   -L`$DEVKITPRO/libgba/lib -lgba -o '$o/preview.elf'
 arm-none-eabi-objcopy -O binary '$o/preview.elf' '$o/preview.gba'
@@ -45,7 +45,7 @@ for ($i = $rom.Length; $i -lt 0x100000; $i++) { $full[$i] = 0xFF }
 Remove-Item "$out\scene*" -ErrorAction SilentlyContinue
 $gdbcmds = "$out\dump.gdb"
 $lines = @('set pagination off', 'target remote 127.0.0.1:2345', 'break scene_ready')
-foreach ($n in 1..17) { $lines += 'continue'; $lines += "dump binary memory $($out -replace '\\','/')/scene$n.bin 0x06000000 0x06012C00" }
+foreach ($n in 1..20) { $lines += 'continue'; $lines += "dump binary memory $($out -replace '\\','/')/scene$n.bin 0x06000000 0x06012C00" }
 $lines += 'kill'; $lines += 'quit'
 $lines | Set-Content -Encoding ascii $gdbcmds
 $p = Start-Process "C:\Program Files\mGBA\mGBA.exe" -ArgumentList "-g `"$out\preview.gba`"" -PassThru

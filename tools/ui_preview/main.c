@@ -12,12 +12,15 @@
 #include "ff.h"
 #include "ezkernel.h"
 #include "ui_browser.h"
+#include "showcht.h"
+void Show_KEY_val(u32 total, u32 Select, u32 showoffset);
+void Show_num(u32 totalcount, u32 select);
 #include "test_cover.h"
 #include "lang.h"
 #include "helpwindow.h"
 #include "draw.h"
 
-#define SCENES 17     //must match build_preview.ps1
+#define SCENES 20     //must match build_preview.ps1
 
 u8 pReadCache[MAX_pReadCache_size] EWRAM_BSS;
 FM_FILE_FS pFilename_buffer[MAX_files] EWRAM_BSS;
@@ -101,6 +104,8 @@ FRESULT f_stat(const TCHAR *path, FILINFO *fno)
 }
 DWORD get_fattime(void) { return 0; }
 FRESULT f_unlink(const TCHAR *path) { (void)path; return FR_OK; }
+FRESULT f_chdir(const TCHAR *path) { (void)path; return FR_NO_PATH; }
+FIL gfile;
 FRESULT f_lseek(FIL *fp, FSIZE_t ofs) { (void)fp; f_pos = ofs; return FR_OK; }
 FRESULT f_close(FIL *fp) { (void)fp; writing = 0; return FR_OK; }
 FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br)
@@ -265,5 +270,48 @@ int main(void)
 	//settings and help pages: the themed image.bin is appended at 0x08100000
 	run_script(set_script); Setting_window();
 	run_script(help_script); Show_help_window();
+
+	//pop-ups over the browser
+	UI_browser_mode(0);
+	UI_browser_reset();
+	run(0, 5, 20);
+	UI_dialog(gl_delete_file, 3);
+	UI_dialog_wrap(0, "Castlevania - Aria of Sorrow (USA).gba", 3, C_TEXT);
+	UI_dialog_hint("A Delete     B Cancel");
+	scene_ready(18);
+
+	UI_browser_reset();
+	run(0, 4, 20);
+	UI_menu_frame("Golden Sun.gba");
+	for(i = 0; i < 6; i++)
+		UI_menu_row(i, rows[i], i == 4 ? "<  AUTO  >" : 0, RGB(31,31,31), i == 2);
+	UI_progress(gl_writing, 5 << 20, 16 << 20);
+	scene_ready(19);
+
+	//cheat list
+	{
+		static const struct { u8 sec; u8 on; const char *name; } cht[] = {
+			{ 1, 0, "Infinite HP" }, { 0, 1, "Party member 1" }, { 0, 0, "Party member 2" }, { 0, 0, "All party members" },
+			{ 1, 0, "Max coins" }, { 0, 0, "999999 coins" }, { 1, 0, "Walk through walls" }, { 0, 0, "Hold L" },
+			{ 0, 0, "Always on" }, { 1, 0, "Encounters" }, { 0, 0, "Never" }, { 0, 0, "Always" },
+		};
+		extern u8 *pCHTbuffer;
+		u32 n = sizeof(cht) / sizeof(cht[0]);
+		for(i = 0; i < n; i++){
+			FM_CHT_LINE *e = &((FM_CHT_LINE*)pCHTbuffer)[i];
+			e->is_section = cht[i].sec;
+			e->select = cht[i].on;
+			strcpy(e->LINEname, cht[i].name);
+		}
+		UI_header("");
+		UI_fill(0, 148, 240, 12, C_HEADER);
+		UI_fill(0, 148, 240, 1, C_LINE);
+		UI_text("A On/off     </> Page     B Done", 4, 149, 232, C_DIM);
+		UI_text("Golden Sun (U)", 10, 2, 170, C_TEXT);
+		UI_fill(0, 16, 240, 132, C_BG);
+		Show_KEY_val(n, 2, 0);
+		Show_num(n, 3);
+		scene_ready(20);
+	}
 	while(1) VBlankIntrWait();
 }

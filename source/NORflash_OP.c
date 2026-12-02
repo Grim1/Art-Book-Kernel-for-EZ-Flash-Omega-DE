@@ -10,6 +10,7 @@
 #include "ez_define.h"
 #include "NORflash_OP.h"
 #include "ezkernel.h"
+#include "ui_browser.h"
 #include "draw.h"
 #include "lang.h"
 #include "Ezcard_OP.h"
@@ -100,11 +101,7 @@ void Chip_Erase()
 	{
 		VBlankIntrWait();		
 		VBlankIntrWait();	
-		ShowTime(NOR_list,0);
-		DrawPic((u16*)(gImage_MENU+78*128*2), 56, 90+13, 128, 13, 0, 0, 1);//show menu pic
-		
-		itoa(count,msg,2);
-		DrawHZText12(msg,0,60,90+13,gl_color_text,1);
+		if((count & 15) == 0){ strcpy(msg, "Erasing"); strncat(msg, "....", (count >> 4) & 3); UI_dialog_line(1, msg, C_ACCENT); }
 		count++;
 
 		VBlankIntrWait();
@@ -117,24 +114,13 @@ void Chip_Erase()
 //-----------------------------------------------------------
 void FormatNor()
 {
-	char msg[128];
-	sprintf(msg,"%s",gl_formatnor_info);
-
-	DrawHZText12(msg,0,60,90+13,gl_color_text,1);
-
-	while(1)
-	{
-		delay(500);
-		scanKeys();
-		u16 keys = keysDown();
-		if (keys & KEY_A) {
-			Chip_Erase();
-			memset(pNorFS,00,sizeof(FM_NOR_FS)*MAX_NOR);
-			return;
-		}
-		else if(keys & KEY_B) {
-			return;
-		}
+	UI_dialog("NOR FLASH", 2);
+	UI_dialog_line(0, gl_formatnor_info, C_TEXT);
+	UI_dialog_hint("A Erase all     B Cancel");
+	if(UI_dialog_ask()){
+		UI_dialog_hint(0);
+		Chip_Erase();
+		memset(pNorFS,00,sizeof(FM_NOR_FS)*MAX_NOR);
 	}
 }
 //---------------------------------------------------------------
@@ -216,7 +202,6 @@ u32 Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SAVEMODE)
 	u32 fileneedsize;
 	
 	u32 blocknum;
-	char msg[128];	
 	FM_NOR_FS tmpNorFS ;
 	char temp[50];
 	char flag[4];
@@ -294,13 +279,10 @@ u32 Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SAVEMODE)
 		sprintf(tmpNorFS.filename,"%s",filename);
 		dmaCopy(&tmpNorFS,&pNorFS[game_total_NOR], sizeof(FM_NOR_FS));
  
-		Clear(60,160-15,120,15,gl_color_cheat_black,1);	
-		DrawHZText12(gl_writing,0,70,160-15,gl_color_text,1);	
+		UI_progress(gl_writing, 0, filesize);	
 		for(blocknum=0;blocknum<filesize;blocknum+=0x20000)
 		{		
-			sprintf(msg,"%luMb/%luMb",(blocknum)/0x20000,filesize/0x20000);
-			Clear(70+54,160-15,100,15,gl_color_cheat_black,1);
-			DrawHZText12(msg,0,70+54,160-15,gl_color_text,1);
+			UI_progress(gl_writing, blocknum, filesize);
 			Block_Erase(blocknum+NORaddress);
 
 			f_lseek(&gfile, blocknum);

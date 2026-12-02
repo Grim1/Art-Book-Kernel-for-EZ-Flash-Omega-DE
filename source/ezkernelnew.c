@@ -1185,7 +1185,6 @@ u32 IWRAM_CODE Loadfile2PSRAM(TCHAR *filename)
 	u32 filesize;
 	u32 res;
 	u32 blocknum;
-	char msg[20];
 	
 	u32 Address;
 	vu16 page=0;
@@ -1195,15 +1194,12 @@ u32 IWRAM_CODE Loadfile2PSRAM(TCHAR *filename)
 	if(res == FR_OK)
 	{
 		filesize = f_size(&gfile);		
-		Clear(60,160-15,120,15,gl_color_cheat_black,1);	
-		DrawHZText12(gl_writing,0,70,160-15,gl_color_text,1);	
+		UI_progress(gl_writing, 0, filesize);	
 
 		f_lseek(&gfile, 0x0000);
 		for(blocknum=0x0000;blocknum<filesize;blocknum+=0x20000)
 		{		
-			sprintf(msg,"%luMb/%luMb",(blocknum)/0x20000,filesize/0x20000);
-			Clear(70+54,160-15,110,15,gl_color_cheat_black,1);
-			DrawHZText12(msg,0,70+54,160-15,gl_color_text,1);
+			UI_progress(gl_writing, blocknum, filesize);
 			f_read(&gfile, pReadCache, 0x20000, &ret);//pReadCache max 0x20000 Byte
 			
 			if((gl_reset_on==1) || (gl_rts_on==1) || (gl_sleep_on==1) || (gl_cheat_on==1))		    
@@ -1470,7 +1466,6 @@ u32 IWRAM_CODE LoadEMU2PSRAM(TCHAR *filename,u32 is_EMU)
 	u32 filesize;
 	u32 res;
 	u32 blocknum;
-	char msg[20];
 	
 	u32 Address;
 	vu16 page=0;
@@ -1494,15 +1489,12 @@ u32 IWRAM_CODE LoadEMU2PSRAM(TCHAR *filename,u32 is_EMU)
 		
 
 			
-		Clear(60,160-15,120,15,gl_color_cheat_black,1);	
-		DrawHZText12(gl_writing,0,78,160-15,gl_color_text,1);	
+		UI_progress(gl_writing, 0, filesize);	
 
 		f_lseek(&gfile, 0x0000);
 		for(blocknum=0x0000;blocknum<filesize;blocknum+=0x20000)
 		{		
-			sprintf(msg,"%luMb",(blocknum)/0x20000);
-			Clear(78+54,160-15,110,15,gl_color_cheat_black,1);
-			DrawHZText12(msg,0,78+54,160-15,gl_color_text,1);
+			UI_progress(gl_writing, blocknum, filesize);
 			//f_lseek(&gfile, blocknum);
 			f_read(&gfile, pReadCache, 0x20000, &ret);//pReadCache max 0x20000 Byte
 						
@@ -1648,27 +1640,12 @@ u32 Load_Thumbnail(TCHAR *pfilename_pic)
 //Delete file
 void SD_list_L_START(u32 show_offset,u32 file_select,u32 folder_total)
 {
-	//u32 res;	
-	DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic		
-	Show_MENU_btn();
-
-	DrawHZText12(gl_LSTART_help,0,60,60,gl_color_text,1);//use sure?gl_LSTART_help
-	DrawHZText12(pFilename_buffer[show_offset+file_select-folder_total].filename,20,60,75,0x7fff,1);//file name
-	DrawHZText12(gl_formatnor_info,5,60,90,gl_color_text,1);//use sure?
-	while(1){
-		VBlankIntrWait();
-		scanKeys();
-		u16 keysdown  = keysDown();
-		if (keysdown & KEY_A) {
-			TCHAR *pdelfilename;			
-			pdelfilename = pFilename_buffer[show_offset+file_select-folder_total].filename;	
-			/*res = */f_unlink(pdelfilename);	
-			break;
-		}
-		else if(keysdown & KEY_B){
-			break;
-		}
-	}	
+	TCHAR *pdelfilename = pFilename_buffer[show_offset+file_select-folder_total].filename;
+	UI_dialog(gl_delete_file, 3);
+	UI_dialog_wrap(0, pdelfilename, 3, C_TEXT);
+	UI_dialog_hint("A Delete     B Cancel");
+	if(UI_dialog_ask())
+		f_unlink(pdelfilename);
 }
 //---------------------------------------------------------------------------------
 u32 Check_file_type(TCHAR *pfilename)
@@ -1691,7 +1668,6 @@ void Show_error_num(u8 error_num)
 {
 	char msg[50];
 
-	ClearWithBG((u16*)gImage_SD,90, 2, 90, 13, 1);
 	switch(error_num)
 	{
 		case 0x0:
@@ -1720,7 +1696,9 @@ void Show_error_num(u8 error_num)
 			break;				
 	}
 
-	DrawHZText12(msg,0,90,2, RGB(31,00,00),1);
+	UI_dialog("ERROR", 1);
+	UI_dialog_line(0, msg, C_BAD);
+	UI_dialog_hint("B OK");
 	wait_btn();
 }
 //---------------------------------------------------------------------------------
@@ -1871,34 +1849,33 @@ void Check_save_flag(void)
 	{
 			//u32 res;     
 			register u32 loopwrite ;
-			DrawPic((u16*)gImage_SD, 0, 0, 240, 160, 0, 0, 1);
+			UI_fill(0, 0, 240, 160, C_BG);
+			UI_header("SD CARD");
 			for(loopwrite=0;loopwrite<0x200/2;loopwrite++)
 			{
 				((u16*)SAV_info_buffer)[loopwrite] = Read_sav_info(loopwrite+2);
 			}				
-			DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic		
-			
-
-			DrawHZText12(gl_save_sav,0,60,28,gl_color_text,1);//use sure?gl_LSTART_help
-			DrawHZText12((TCHAR *)SAV_info_buffer,   20,60,40,0x7fff,1);//file name
-			DrawHZText12((TCHAR *)SAV_info_buffer+20,20,60,52,0x7fff,1);//file name
-			DrawHZText12((TCHAR *)SAV_info_buffer+40,20,60,64,0x7fff,1);//file name
-			//DrawHZText12(gl_formatnor_info,5,60,90,gl_color_text,1);//use sure?
-			
+			{
+				char name[64];
+				memcpy(name, (TCHAR *)SAV_info_buffer, 60);
+				name[60] = 0;
+				UI_dialog(gl_save_sav, 4);
+				UI_dialog_wrap(0, name, 3, C_TEXT);
+			}
 			if(gl_auto_save_sel){
-					DrawHZText12(gl_save_ing,0,60,88,gl_color_text,1);//use sure?gl_LSTART_help
+					UI_dialog_line(3, gl_save_ing, C_ACCENT); UI_dialog_hint(0);
 					f_mkdir(SAVER_FOLDER);//"/SAVER"
 					f_chdir(SAVER_FOLDER); 
 					Save_savefile((TCHAR *)SAV_info_buffer,savefilesize);			
 			}
 			else{
-				Show_MENU_btn();
+				UI_dialog_hint("A Back up     B Skip");
 				while(1){
 					VBlankIntrWait();
 					scanKeys();
 					u16 keysdown  = keysDown();
 					if (keysdown & KEY_A) {
-						DrawHZText12(gl_save_ing,0,60,88,gl_color_text,1);//use sure?gl_LSTART_help
+						UI_dialog_line(3, gl_save_ing, C_ACCENT); UI_dialog_hint(0);
 						f_mkdir(SAVER_FOLDER);
 						f_chdir(SAVER_FOLDER);
 						Save_savefile((TCHAR *)SAV_info_buffer,savefilesize);
@@ -2488,8 +2465,7 @@ void Boot_NOR_game(u32 show_offset,	u32 file_select,u32 key_L)
 	BYTE error_num;
 	u32 res;
 	
-	Clear(0, 0, 240, 160, gl_color_cheat_black, 1);
-	DrawHZText12(gl_Loading,0,(240-strlen(gl_Loading)*6)/2,74, gl_color_text,1);
+	UI_loading(gl_Loading);
 
 	init_FAT_table();		
 	
@@ -2569,23 +2545,22 @@ u8 FRAM_save_op(u8 OP)
 			f_close(&gfile);		
 			Bank_Switching(0);
 			res = Loadsavefile(savfilename);	
-			DrawHZText12(gl_save_loaded,0,66,118-15,RGB(00,31,00),1);		
+			UI_dialog("NOR FLASH", 1); UI_dialog_line(0, gl_save_loaded, C_GOOD); UI_dialog_hint("B OK");		
 		}	
 		else {
-			DrawHZText12(gl_file_noexist,0,66,118-15,RGB(31,00,00),1);			
+			UI_dialog("NOR FLASH", 1); UI_dialog_line(0, gl_file_noexist, C_BAD); UI_dialog_hint("B OK");			
 		}			
 	}		
 	else if(OP ==2){ //bak fram save
 		if(res == FR_OK)//have a old save file	
 		{					
-			DrawHZText12(gl_file_exist,0,66,118-15,RGB(31,00,00),1);
+			UI_dialog("NOR FLASH", 1); UI_dialog_line(0, gl_file_exist, C_TEXT); UI_dialog_hint("A Replace     B Cancel");
 			while(1){
 				VBlankIntrWait();
 				scanKeys();
 				u16 keysdown  = keysDown();
 				if (keysdown & KEY_A) {
-					DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic
-					Show_MENU_btn();															
+					UI_dialog_line(0, gl_save_ing, C_ACCENT); UI_dialog_hint(0);															
 					break;
 				}
 				else if(keysdown & KEY_B){
@@ -2595,8 +2570,10 @@ u8 FRAM_save_op(u8 OP)
 			}	
 		}
 		savefilesize =Get_savefilesize(SAVEMODE);
-		Save_savefile(savfilename,savefilesize);	
-		DrawHZText12(gl_save_saved,0,66,118-15,RGB(00,31,00),1);											
+		if(res != FR_OK){ UI_dialog("NOR FLASH", 1); }
+		UI_dialog_line(0, gl_save_ing, C_ACCENT);
+		Save_savefile(savfilename,savefilesize);
+		UI_dialog_line(0, gl_save_saved, C_GOOD); UI_dialog_hint("B OK");											
 	}	
 	wait_btn();		
 	return 0;
@@ -2685,7 +2662,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 					Block_Erase(gl_norOffset-pNorFS[show_offset+file_select].filesize);
 				}
 				else{
-					DrawHZText12(gl_lastest_game,0,66,118-15,gl_color_text,1);	
+					UI_dialog("NOR FLASH", 2); UI_dialog_wrap(0, gl_lastest_game, 2, C_TEXT); UI_dialog_hint("B OK");	
 					wait_btn();
 				}
 				return 1;	
@@ -2875,8 +2852,7 @@ re_show_menu:
 		
 	}	//3
 
-	Clear(0, 0, 240, 160, gl_color_cheat_black, 1);
-	DrawHZText12(gl_Loading,0,(240-strlen(gl_Loading)*6)/2,74, gl_color_text,1);
+	UI_loading(gl_Loading);
 
 	u32 gamefilesize=0;
 	//u32 savefilesize=0;		
@@ -3045,8 +3021,7 @@ re_show_menu:
 				}
 				else if(res==2)
 				{
-					Clear(0,160-15,200,15,gl_color_cheat_black,1);
-					DrawHZText12(gl_NOR_full,0,0,160-15, gl_color_NORFULL,1);//"NOR FULL!"
+					UI_dialog("NOR FLASH", 1); UI_dialog_line(0, gl_NOR_full, C_BAD); UI_dialog_hint("B OK");
 					wait_btn();	
 					return 1;
 				}
@@ -3085,8 +3060,7 @@ re_show_menu:
 				}	
 				else if(res==2)
 				{
-			    Clear(0,160-15,200,15,gl_color_cheat_black,1);
-					DrawHZText12(gl_NOR_full,0,0,160-15, gl_color_NORFULL,1);//"NOR FULL!"
+			    UI_dialog("NOR FLASH", 1); UI_dialog_line(0, gl_NOR_full, C_BAD); UI_dialog_hint("B OK");
 					wait_btn();	
 					return 0;
 				}		

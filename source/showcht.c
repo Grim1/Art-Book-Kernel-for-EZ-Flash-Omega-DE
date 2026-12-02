@@ -9,6 +9,7 @@
 #include "ezkernel.h"
 #include "showcht.h"
 #include "draw.h"
+#include "ui_browser.h"
 
 
 FM_CHT_LINE tmpCHTFS ;
@@ -468,71 +469,42 @@ u32 Get_all_Section_val(FIL* file)
 //------------------------------------------------------------------
 void Show_KEY_val(u32 total,u32 Select,u32 showoffset)
 {
-	u32 need_show;	
 	u32 line;
-	//char buffer_temp[128]={0};
-	
-	char msg[256];
-	
-	u32 X_offset=15;
-	u32 Y_offset=20;
-	u32 line_x = 14;
-	//u32 str_len;
-	u16 name_color;
-	
-	if(total<10)
-		need_show = total;
-	else
-		need_show = 10;
-		
-	for(line=0;line<need_show;line++)
+	u32 need_show = (total < 10) ? total : 10;
+	for(line = 0; line < need_show; line++)
 	{
-		if(line== Select)
-			name_color = gl_color_selected;
-		else
-			name_color = gl_color_text;
-			
-		u8 select	= ((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].select;
-		
-		if( ((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].is_section==1)
+		FM_CHT_LINE *e = &((FM_CHT_LINE*)pCHTbuffer)[showoffset + line];
+		int y = 18 + line * 13;
+		u32 selected = (line == Select);
+		UI_fill(0, y, 237, 13, selected ? C_SEL_BG : C_BG);
+		if(e->is_section == 1)
 		{
-			Clear(X_offset+3, Y_offset+line*line_x+4, 4, 4, gl_color_text, 1);//section flag
-			
-			sprintf(msg,"%s",((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname);		
-			
-			//int res = utf8_check(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname,strlen(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname));
-			//DEBUG_printf(" %x",res);
-		
-			//DEBUG_printf(" %x %x %x %x ",((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname[0],((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname[1],((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname[2],((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname[3]);
-	
-			//if(res==1)
-			//{
-				//Utf8ToGb2312(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname,strlen(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname),buffer_temp);
-				//sprintf(msg,"%s ",buffer_temp);
-			//}
-			
-			DrawHZText12(msg,30,X_offset+13,Y_offset+line*line_x, name_color,1);					
+			//group heading: dim name, then a rule to the right
+			u32 n = UI_text(e->LINEname, 8, y + 1, 200, C_DIM);
+			u32 w = 0, i;
+			for(i = 0; i < n; i += (((u8)e->LINEname[i]) < 0x80) ? 1 : 2)
+				w += (((u8)e->LINEname[i]) < 0x80) ? 6 : 12;
+			if(8 + w + 6 < 230) UI_fill(8 + w + 6, y + 6, 230 - (8 + w + 6), 1, C_LINE);
 		}
 		else
 		{
-			VBlankIntrWait();	
-			Draw_select_icon(X_offset+13,Y_offset+line*line_x,select)	;
-				
-			sprintf(msg,"%s",((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname);	
-			
-			/*int res = utf8_check(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname,strlen(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname));
-			if(res==1)
-			{
-				Utf8ToGb2312(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname,strlen(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname),buffer_temp);
-				sprintf(msg,"%s ",buffer_temp);
-			}*/
-			
-			DrawHZText12(msg,30,X_offset+15+13,Y_offset+line*line_x,name_color,1);	
-			//sprintf(msg,"%s",((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].KEY_val);	
-			//DrawHZText12(msg,20,X_offset+15+13+60,Y_offset+line*line_x,name_color,1);				
+			if(selected) UI_fill(0, y, 2, 13, C_ACCENT);
+			//one option per group can be on: a round marker
+			UI_fill(15, y + 3, 5, 7, e->select ? C_ACCENT : C_LINE);
+			UI_fill(14, y + 4, 7, 5, e->select ? C_ACCENT : C_LINE);
+			if(!e->select) UI_fill(16, y + 5, 3, 3, selected ? C_SEL_BG : C_BG);
+			UI_text(e->LINEname, 26, y + 1, 206, selected ? C_SEL_TEXT : (e->select ? C_ACCENT : C_TEXT));
 		}
-			
-	}		
+	}
+	//scroll position
+	UI_fill(238, 18, 1, 130, C_BG);
+	if(total > 10){
+		int bar = 130 * 10 / total;
+		if(bar < 6) bar = 6;
+		int pos = (130 - bar) * showoffset / (total - 10);
+		UI_fill(238, 18, 1, 130, C_LINE);
+		UI_fill(238, 18 + pos, 1, bar, C_DIM);
+	}
 }
 //------------------------------------------------------------------
 unsigned long str2hex( char*str)
@@ -829,10 +801,9 @@ u32 Check_cheat_file(TCHAR *gamefilename)
 void Show_num(u32 totalcount,u32 select)
 {
 	char msg[20];
-	Clear(186, 3, 7*6, 15, gl_color_chtBG, 1);
-	sprintf(msg,"[%03lu/%03lu]",select,totalcount);
-
-	DrawHZText12(msg,0,182,3, gl_color_text,1);
+	sprintf(msg,"%lu/%lu",select,totalcount);
+	UI_fill(184, 0, 56, 15, C_HEADER);
+	UI_text(msg, 236 - strlen(msg) * 6, 2, 56, C_DIM);
 }
 //------------------------------------------------------------------
 void Open_cht_file(TCHAR *gamefilename,u32 havecht)
@@ -866,13 +837,15 @@ void Open_cht_file(TCHAR *gamefilename,u32 havecht)
 
 	if(res == FR_OK)//have a cht file
 	{		
-		Clear(0, 0, 240, 160, gl_color_chtBG, 1);
-		Clear(0, 18, 240, 1, gl_color_selected, 1);
+		UI_header("");
+		UI_fill(0, 148, 240, 12, C_HEADER);
+		UI_fill(0, 148, 240, 1, C_LINE);
+		UI_text("A On/off     </> Page     B Done", 4, 149, 232, C_DIM);
 
 		Get_KEY_val(&gfile,"GameInfo","Name",buffer);
 		sprintf(msg,"%s ",buffer);
 		
-		DrawHZText12(msg,30,2,4, gl_color_text,1);
+		UI_text(msg, 10, 2, 170, C_TEXT);
 		
 		u32 all_count = Get_all_Section_val(&gfile);
 		u32 Select = 1;
@@ -891,7 +864,7 @@ void Open_cht_file(TCHAR *gamefilename,u32 havecht)
 				{
 					if(re_show>1)
 					{
-						Clear(0, 19, 240, 160-19, gl_color_chtBG, 1);
+						UI_fill(0, 16, 240, 132, C_BG);
 					}
 					Show_KEY_val(all_count,Select,showoffset);
 					Show_num(all_count,Select+showoffset+1);

@@ -58,6 +58,7 @@ char* gl_SELECT_help;
 char* gl_L_A_help;
 char* gl_LSTART_help;
 char* gl_RIGHT_help;
+char* gl_delete_file;
 char* gl_online_manual;
 
 char* gl_no_game_played;
@@ -159,6 +160,7 @@ const char zh_SELECT_help[]="添加/移除收藏";
 const char zh_L_A_help[]="冷启动";
 const char zh_LSTART_help[]="按字母跳转";
 const char zh_RIGHT_help[]="游戏详情";
+const char zh_delete_file[]="删除这个文件?";
 const char zh_online_manual[]="  在线说明书";
 
 const char zh_no_game_played[]="还没玩过游戏";
@@ -220,11 +222,11 @@ const char en_init_error[]="Micro SD card initial error";
 const char en_power_off[]="Power off";
 const char en_init_ok[]="Micro SD card initial OK";
 const char en_Loading[]="Loading...";
-const char en_file_overflow[]="File overflow,load to NOR";
+const char en_file_overflow[]="Game too big, load it to NOR";
 
 const char en_menu_btn[]="[B]CANCEL    [A]OK";
-const char en_writing[]="WRITING...";
-const char en_lastest_game[]="SELECT THE LASTEST";
+const char en_writing[]="Writing...";
+const char en_lastest_game[]="Only the last game in NOR can be deleted";
 
 const char en_time[]="     TIME";
 const char en_Mon[]="MON";
@@ -249,18 +251,18 @@ const char en_lang[]="ENGLISH";
 const char en_set_btn[]="SET";
 const char en_ok_btn[]=" OK";
 
-const char en_formatnor_info[]="SURE?about 4 mins";
+const char en_formatnor_info[]="Erase all NOR games? Takes about 4 min";
 
-const char en_check_sav[]="CHECKING SAV FILE";
-const char en_make_sav[] ="CREATING SAV FILE";
+const char en_check_sav[]="Checking save file...";
+const char en_make_sav[]="Creating save file...";
 
-const char en_check_RTS[]="CHECKING RTS FILE";
-const char en_make_RTS[] ="CREATING RTS FILE";
+const char en_check_RTS[]="Checking save state file...";
+const char en_make_RTS[]="Creating save state file...";
 
-const char en_check_pat[]="CHECKING PAT FILE";
-const char en_make_pat[] ="CREATING PAT FILE";
+const char en_check_pat[]="Checking patch file...";
+const char en_make_pat[]="Creating patch file...";
 
-const char en_loading_game[]="LOADING GAME";
+const char en_loading_game[]="Loading game...";
 
 const char en_engine[]="   ENGINE";
 const char en_use_engine[]="FAST PATCH ENGINE";
@@ -272,6 +274,7 @@ const char en_SELECT_help[]="Add/remove favorite";
 const char en_L_A_help[]="Multiboot";
 const char en_LSTART_help[]="Jump by letter";
 const char en_RIGHT_help[]="Game details";
+const char en_delete_file[]="Delete this file?";
 const char en_online_manual[]="Online manual";
 
 const char en_no_game_played[]="No game played yet";
@@ -289,8 +292,8 @@ const char en_error_5[]="Make save error";
 const char en_error_6[]="RTS file error";
 
 
-const char en_save_sav[]="Save sav?";
-const char en_save_ing[]="Sav...";
+const char en_save_sav[]="Back up the last game's save?";
+const char en_save_ing[]="Saving...";
 const char en_save[]="     SAVE";
 const char en_auto_save[]="AUTO SAVE";
 
@@ -304,11 +307,11 @@ const char en_led_open[]="ENABLE LED";
 const char en_Breathing_light[]="BREATHING";
 const char en_SD_working[]="   SD LED";
 
-const char en_NOR_full[]="NOR space not enough  ";
-const char en_save_loaded[]="Sav have been loaded";
-const char en_save_saved[]="Sav have been saved";
-const char en_file_exist[]="File exist，cover it?";
-const char en_file_noexist[]="Cnt not find sav file";
+const char en_NOR_full[]="Not enough space in NOR flash";
+const char en_save_loaded[]="Save loaded";
+const char en_save_saved[]="Save backed up to SD";
+const char en_file_exist[]="A save exists. Replace it?";
+const char en_file_noexist[]="No save file found";
 
 const char *en_rom_menu[] = {
 	"CLEAN BOOT",
@@ -385,6 +388,7 @@ void LoadChinese(void)
 	gl_L_A_help = (char*)zh_L_A_help;
 	gl_LSTART_help = (char*)zh_LSTART_help;
 	gl_RIGHT_help = (char*)zh_RIGHT_help;
+	gl_delete_file = (char*)zh_delete_file;
 	gl_online_manual = (char*)zh_online_manual;
 	
 	gl_no_game_played = (char*)zh_no_game_played;
@@ -486,6 +490,7 @@ void LoadEnglish(void)
 	gl_L_A_help = (char*)en_L_A_help;
 	gl_LSTART_help = (char*)en_LSTART_help;
 	gl_RIGHT_help = (char*)en_RIGHT_help;
+	gl_delete_file = (char*)en_delete_file;
 	gl_online_manual = (char*)en_online_manual;
 	
 	gl_no_game_played = (char*)en_no_game_played;
