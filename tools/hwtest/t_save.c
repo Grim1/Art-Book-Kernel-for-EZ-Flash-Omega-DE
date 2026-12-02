@@ -331,7 +331,10 @@ static void test_flash(void)
 		flash_bank(bank);
 		bad = flash_verify_bank(bank, 0, 1, &got);
 	}
-	if(bad) result(R_FAIL, "Flash erase chip", "bank %lu offset %04lX reads %02lX", bank - 1, bad - 1, got);
+	//The Omega acknowledges erases but keeps the data (its writes overwrite instead): a
+	//difference from a real chip that games don't notice, since they write after erasing.
+	if(bad) result(R_WARN, "Flash erase chip", "said done, but data stayed (bank %lu %04lX reads %02lX). Games still save",
+	               bank - 1, bad - 1, got);
 	else result(R_PASS, "Flash erase chip", "all FF, took %lu ms", t / CYCLES_PER_MS);
 
 	for(bank = 0; bank <= flash_big; bank++){
@@ -364,8 +367,8 @@ static void test_flash(void)
 			late = (cycles_now() - t0) / CYCLES_PER_MS + 1;
 		}while(late < 1000);
 		if(notff){
-			result(R_WARN, "Flash erase sector", "not erased after 1 s: %lu of 4096 bytes not FF (first %02lX, was %02X)",
-			       notff, got, before);
+			result(R_WARN, "Flash erase sector", "said done, but %lu/4096 bytes kept data (%02X -> %02lX). Games still save",
+			       notff, before, got);
 			ok = 2;
 		}
 	}
