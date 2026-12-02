@@ -56,13 +56,13 @@ void Draw_select_icon(u32 X, u32 Y, u32 mode)
 
 enum {
 	S_TIME, S_LANG, S_RESET, S_RTS, S_SLEEP, S_CHEAT, S_HOT1, S_HOT2, S_RTC, S_ENGINE,
-	S_AUTOSAVE, S_REMEMBER, S_MODEB, S_LED, S_BREATH, S_SDLED, S_COUNT
+	S_AUTOSAVE, S_REMEMBER, S_SHOWSYS, S_INTRO, S_MODEB, S_LED, S_BREATH, S_SDLED, S_COUNT
 };
 
 static const char *const en_label[S_COUNT] = {
 	"Date & time", "Language", "Soft reset", "Save state", "Sleep", "Cheats",
 	"Sleep hotkey", "Menu hotkey", "Game clock (RTC)", "Fast patch engine",
-	"Backup save at boot", "Remember launch", "Mode B", "LED", "Breathing light", "SD activity light",
+	"Backup save at boot", "Remember launch", "Show system folders", "Boot intro", "Mode B", "LED", "Breathing light", "SD activity light",
 };
 
 static const char *const key_name[10] = { "A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L" };
@@ -111,6 +111,8 @@ static const char *label_of(u32 row)
 		case S_ENGINE: return gl_use_engine;
 		case S_AUTOSAVE: return gl_auto_save;
 		case S_REMEMBER: return "Remember launch";
+		case S_SHOWSYS: return "Show system folders";
+		case S_INTRO: return "Boot intro";
 		case S_MODEB: return skip_spaces(gl_modeB_INITstr);
 		case S_LED: return skip_spaces(gl_led);
 		case S_BREATH: return skip_spaces(gl_Breathing_light);
@@ -121,7 +123,7 @@ static const char *label_of(u32 row)
 static u32 is_toggle(u32 row)
 {
 	return row == S_RESET || row == S_RTS || row == S_SLEEP || row == S_CHEAT || row == S_RTC ||
-	       row == S_ENGINE || row == S_AUTOSAVE || row == S_REMEMBER || row == S_LED;
+	       row == S_ENGINE || row == S_AUTOSAVE || row == S_REMEMBER || row == S_SHOWSYS || row == S_INTRO || row == S_LED;
 }
 
 static u32 days_in(u32 month, u32 year)
@@ -193,6 +195,8 @@ static void load_settings(void)
 	val[S_ENGINE] = gl_engine_sel;
 	val[S_AUTOSAVE] = gl_auto_save_sel;
 	val[S_REMEMBER] = read_bit(assress_remember_launch, 0);
+	val[S_SHOWSYS] = read_bit(assress_show_system, 0);
+	val[S_INTRO] = read_bit(assress_boot_intro, 0);
 	val[S_MODEB] = gl_ModeB_init;
 	val[S_LED] = gl_led_open_sel;
 	rgb[0][0] = gl_Breathing_R; rgb[0][1] = gl_Breathing_G; rgb[0][2] = gl_Breathing_B;
@@ -225,6 +229,8 @@ static void save_settings(void)
 	SET_info_buffer[assress_ingame_RTC_open_status] = val[S_RTC];
 	SET_info_buffer[assress_auto_save_sel] = val[S_AUTOSAVE];
 	SET_info_buffer[assress_remember_launch] = val[S_REMEMBER];
+	SET_info_buffer[assress_show_system] = val[S_SHOWSYS];
+	SET_info_buffer[assress_boot_intro] = val[S_INTRO];
 	SET_info_buffer[assress_ModeB_INIT] = val[S_MODEB];
 	SET_info_buffer[assress_led_open_sel] = val[S_LED];
 	SET_info_buffer[assress_Breathing_R] = rgb[0][0];

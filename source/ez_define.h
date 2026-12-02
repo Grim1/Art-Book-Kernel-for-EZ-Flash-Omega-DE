@@ -117,6 +117,8 @@
 #define assress_SD_G 21
 #define assress_SD_B 22
 
+#define assress_boot_intro 25        //1: games start with the GBA boot intro (hard reset); L inverts
+#define assress_show_system 24       //1: list /SYSTEM, /BACKUP and dot files in the browser
 #define assress_remember_launch 23   //1: launch menu remembers the boot line and cheats per game
 #define assress_saveMODE 64
 #define assress_max 65

@@ -2085,6 +2085,10 @@ refind_file:
 		folder_total = 0;
 		game_total_SD = 0; 
 
+		//Hidden unless "Show system folders" is on: /SYSTEM, /BACKUP and names
+		//starting with a dot (macOS ._ files, .Trashes and the like).
+		u32 hide_sys = (Read_SET_info(assress_show_system) != 1);
+		u32 at_root = (currentpath[0] == '/' && currentpath[1] == 0);
 		res = f_opendir(&dir,currentpath);
 		if (res == FR_OK)
 		{
@@ -2094,6 +2098,9 @@ refind_file:
 				//DEBUG_printf("=%x %s %x %x",res, fileinfo.fname,fileinfo.fname[0],fileinfo.fattrib);
 				//wait_btn();								
 				if (res != FR_OK || fileinfo.fname[0] == 0) break;
+				if(hide_sys && (fileinfo.fname[0] == '.' ||
+				   (at_root && (!strcasecmp(fileinfo.fname, SYSTEM_FOLDER + 1) || !strcasecmp(fileinfo.fname, BACKUP_FOLDER + 1)))))
+					continue;
 
 				if(	(fileinfo.fattrib == AM_DIR) || (fileinfo.fattrib == 0x30))//DIR and exFAT dir
 				{
@@ -2530,6 +2537,14 @@ re_showfile:
 	}
 }
 //---------------------------------------------------------------
+//1 = hard reset (the GBA boot intro plays), 0 = soft reset (straight into the game).
+//Holding L when starting a game does the opposite of the "Boot intro" setting.
+static u32 boot_mode(u32 key_L)
+{
+	u32 intro = (Read_SET_info(assress_boot_intro) == 1);
+	return intro ? !key_L : (key_L ? 1 : 0);
+}
+//---------------------------------------------------------------
 void Boot_NOR_game(u32 show_offset,	u32 file_select,u32 key_L)
 {
 	//TCHAR savfilename[100];	
@@ -2579,7 +2594,7 @@ void Boot_NOR_game(u32 show_offset,	u32 file_select,u32 key_L)
 	FAT_table_buffer[0x1F4/4] = SET_PARAMETER_MODE;
 	Send_FATbuffer(FAT_table_buffer,1); //only RTS FAT and some parameter
 	//wait_btn();
-	SetRompageWithHardReset(pNorFS[show_offset+file_select].rompage,key_L);
+	SetRompageWithHardReset(pNorFS[show_offset+file_select].rompage,boot_mode(key_L));
 	while(1);	
 }
 //---------------------------------------------------------------
@@ -3038,7 +3053,7 @@ launch_now:
 				Send_FATbuffer(FAT_table_buffer,0);
 				GBApatch_Cleanrom(PSRAMBase_S98,gamefilesize);
 				//wait_btn();
-				SetRompageWithHardReset(0x200,key_L);
+				SetRompageWithHardReset(0x200,boot_mode(key_L));
 	  		break;
 	    case 1://PSRAM BOOT WITH ADDON
 	    	ShowbootProgress(gl_loading_game);
@@ -3102,7 +3117,7 @@ launch_now:
 					Send_FATbuffer(FAT_table_buffer,0);//Loading rom		
 				}
 				//wait_btn();	
-	    	SetRompageWithHardReset(0x200,key_L);
+	    	SetRompageWithHardReset(0x200,boot_mode(key_L));
 	    	break;
 	    case 2://WRITE TO NOR CLEAN    	
 	    	f_chdir(currentpath);//return to game folder
