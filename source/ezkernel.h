@@ -50,6 +50,7 @@ extern u16 gl_reset_on;
 extern u16 gl_rts_on;
 extern u16 gl_sleep_on;
 extern u16 gl_cheat_on;
+extern u16 gl_show_system;
 
 /*
 extern u16 gl_color_selected;

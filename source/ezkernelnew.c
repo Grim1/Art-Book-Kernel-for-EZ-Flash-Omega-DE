@@ -1249,8 +1249,10 @@ void CheckLanguage(void)
 	}
 }
 //---------------------------------------------------------------------------------
+u16 gl_show_system;    //1: browser lists /SYSTEM, /BACKUP and dot files
 void CheckSwitch(void)
 {
+	gl_show_system = (Read_SET_info(assress_show_system) == 1);
 	gl_reset_on = Read_SET_info(assress_v_reset);
 	gl_rts_on = Read_SET_info(assress_v_rts);
 	gl_sleep_on = Read_SET_info(assress_v_sleep);
@@ -2087,7 +2089,7 @@ refind_file:
 
 		//Hidden unless "Show system folders" is on: /SYSTEM, /BACKUP and names
 		//starting with a dot (macOS ._ files, .Trashes and the like).
-		u32 hide_sys = (Read_SET_info(assress_show_system) != 1);
+		u32 hide_sys = !gl_show_system;
 		u32 at_root = (currentpath[0] == '/' && currentpath[1] == 0);
 		res = f_opendir(&dir,currentpath);
 		if (res == FR_OK)

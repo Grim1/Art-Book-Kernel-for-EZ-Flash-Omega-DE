@@ -241,6 +241,7 @@ static void save_settings(void)
 	SET_info_buffer[assress_SD_B] = rgb[1][2];
 	Save_SET_info(SET_info_buffer, 0x200);
 	CheckSwitch();       //also sets the LEDs
+	gl_show_system = val[S_SHOWSYS];   //straight from the screen, not read back from NOR
 	CheckLanguage();
 }
 
