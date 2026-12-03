@@ -85,5 +85,6 @@ Free to use, change and share, under the [Apache License 2.0](LICENSE). See [NOT
 - [ ] Test remembered cheats with real `.cht` files
 - [ ] Test game descriptions (`desc=` lines) on the details page
 - [ ] Check the install steps on a cart coming from the official kernel
+- [ ] Move the official kernel's folders (`SAVER`, `RTS`, `PATCH`, `CHEAT`, `IMGS`) into `SYSTEM` automatically on first start, instead of by hand
 - [ ] Hardware test ROM: exact timing tests, a 32 MB version, and a guided test of in-game features
 - [ ] Maybe later: game patches (IPS/UPS) picked from the launch menu, with a separate save per patch
