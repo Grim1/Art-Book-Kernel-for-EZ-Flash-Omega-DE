@@ -1,0 +1,28 @@
+Art Book Kernel for EZ-Flash Omega DE
+https://github.com/Grim1/Art-Book-Kernel-for-EZ-Flash-Omega-DE
+
+An unofficial kernel for the EZ-Flash Omega Definitive Edition.
+Not made, supported or endorsed by EZ-Flash.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software from these projects:
+
+- EZ-Flash Omega Definitive Edition kernel (K1.06)
+  Copyright EZ-Flash (https://www.ezflash.cn/)
+  Apache License 2.0. The kernel is built on this source; files that came
+  from it have been changed for this project. image.bin and the stock
+  manual in docs/ are EZ-Flash's.
+
+- SimpleDE (https://github.com/Sterophonick/omega-de-kernel)
+  by Sterophonick, Apache License 2.0. The PogoShell plugin loading is
+  adapted from it (PogoShell plugin integration by Kuwanger). The save
+  backup and boot intro features follow SimpleDE's ideas.
+
+- FatFs R0.15 (source/ff15)
+  Copyright ChaN (http://elm-chan.org/fsw/ff/)
+  FatFs license (BSD-style); see the header of source/ff15/ff.c.
+
+The cover tool (tools/covers) downloads data and box art from the libretro
+database and libretro-thumbnails projects at run time. That data is not
+part of this project and is not redistributed with it.
