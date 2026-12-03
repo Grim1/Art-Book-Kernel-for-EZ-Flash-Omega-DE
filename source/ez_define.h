@@ -42,6 +42,9 @@
 
 
 //SD card layout (same as SimpleDE, so existing cards keep working)
+//Art Book Kernel version (based on the stock EZ-Flash kernel K1.06)
+#define ARTBOOK_VERSION     "1.0"
+
 #define SYSTEM_FOLDER       "/SYSTEM"
 #define SAVER_FOLDER        "/SYSTEM/SAVER"
 #define PATCH_FOLDER        "/SYSTEM/PATCH"

@@ -149,6 +149,7 @@ int rtc_get(u8 *data) { static const u8 t[7] = { 0x26, 0x12, 0x02, 0x03, 0x21, 0
 void rtc_set(u8 *data) { (void)data; }
 
 //--- settings pages: stored settings and the globals ezkernelnew.c keeps -----
+u16 gl_show_system;
 u16 gl_select_lang = 0xE1E1, gl_engine_sel = 1, gl_show_Thumbnail, gl_ingame_RTC_open_status, gl_auto_save_sel,
 	gl_ModeB_init, gl_led_open_sel = 1, gl_Breathing_R, gl_Breathing_G = 1, gl_Breathing_B, gl_SD_R, gl_SD_G, gl_SD_B = 1;
 u16 Read_SET_info(u32 offset) { return (offset >= 5 && offset <= 10) ? 0xFFFF : (offset == 1 || offset == 13); }

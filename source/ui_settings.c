@@ -15,6 +15,7 @@
 #include "draw.h"
 #include "Ezcard_OP.h"
 #include "helpwindow.h"
+#include "qr_repo.h"
 #include "ui_browser.h"
 
 extern u16 gl_select_lang;
@@ -65,6 +66,24 @@ static const char *const en_label[S_COUNT] = {
 	"Backup save at boot", "Remember launch", "Show system folders", "Boot intro", "Mode B", "LED", "Breathing light", "SD activity light",
 };
 
+//The order on screen, with group headers (HDR + n) the cursor skips.
+#define HDR 0x80
+static const char *const group_name[4] = { "GENERAL", "STARTING GAMES", "IN-GAME ADD-ONS", "CART" };
+static const u8 lines[] = {
+	HDR + 0, S_TIME, S_LANG, S_SHOWSYS,
+	HDR + 1, S_INTRO, S_REMEMBER, S_AUTOSAVE, S_RTC, S_ENGINE,
+	HDR + 2, S_RESET, S_RTS, S_SLEEP, S_CHEAT, S_HOT1, S_HOT2,
+	HDR + 3, S_MODEB, S_LED, S_BREATH, S_SDLED,
+};
+#define N_LINES (sizeof(lines) / sizeof(lines[0]))
+
+static u32 line_of(u32 row)
+{
+	u32 i;
+	for(i = 0; i < N_LINES; i++) if(lines[i] == row) return i;
+	return 0;
+}
+
 static const char *const key_name[10] = { "A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L" };
 static const u8 key_default[2][3] = { { 9, 8, 2 }, { 9, 8, 3 } };   //L+R+SELECT, L+R+START
 
@@ -72,7 +91,7 @@ static u16 val[S_COUNT];        //toggles and choices
 static u8 hot[2][3];            //sleep / menu hotkeys
 static u8 rgb[2][3];            //breathing / SD light colors
 static u8 dt[7];                //date and time being edited (decimal)
-static u32 sel, top, edit, field, dirty, lang_en;
+static u32 sel, top, edit, field, dirty, lang_en;   //sel: setting (S_*), top: first line shown
 
 static u32 is_en(void) { return gl_select_lang != 0xE2E2; }
 
@@ -294,13 +313,22 @@ static void draw_rgb(u32 k, int hl, int y, u32 enabled)
 	}
 }
 
+static void draw_header_line(u32 g, int y)
+{
+	UI_fill(0, y, SCR_W - 3, ROW_H, C_BG);
+	UI_text(group_name[g], 4, y + 1, 120, C_ACCENT);
+	u32 w = str_px(group_name[g]);
+	UI_fill(4 + w + 4, y + 7, SCR_W - 3 - (4 + w + 4) - 6, 1, C_LINE);
+}
+
 static void draw_row(u32 row)
 {
 	char a[8][8];
 	const char *f[8];
 	u32 i;
-	if(row < top || row >= top + ROWS) return;
-	int y = ROW_Y0 + (row - top) * ROW_H;
+	u32 ln = line_of(row);
+	if(ln < top || ln >= top + ROWS) return;
+	int y = ROW_Y0 + (ln - top) * ROW_H;
 	u32 selected = (row == sel);
 	u32 editing = selected && edit;
 	u32 led_off = (row == S_BREATH || row == S_SDLED) && !val[S_LED];
@@ -364,10 +392,17 @@ static void draw_footer(void)
 static void draw_scrollbar(void)
 {
 	int span = ROWS * ROW_H;
-	int bar = span * ROWS / S_COUNT;
-	int pos = (span - bar) * top / (S_COUNT - ROWS);
+	int bar = span * ROWS / N_LINES;
+	int pos = (span - bar) * top / (N_LINES - ROWS);
 	UI_fill(SCR_W - 2, ROW_Y0, 1, span, C_LINE);
 	UI_fill(SCR_W - 2, ROW_Y0 + pos, 1, bar, C_DIM);
+}
+
+static void draw_line(u32 ln)
+{
+	if(ln >= N_LINES) return;
+	if(lines[ln] & HDR) draw_header_line(lines[ln] - HDR, ROW_Y0 + (ln - top) * ROW_H);
+	else draw_row(lines[ln]);
 }
 
 static void draw_all(void)
@@ -375,7 +410,7 @@ static void draw_all(void)
 	u32 r;
 	UI_header("SETTINGS");
 	UI_fill(0, HEADER_H, SCR_W, FOOTER_Y - HEADER_H, C_BG);
-	for(r = top; r < top + ROWS; r++) draw_row(r);
+	for(r = top; r < top + ROWS; r++) draw_line(r);
 	draw_scrollbar();
 	draw_footer();
 }
@@ -384,14 +419,17 @@ static void draw_all(void)
 static void move_sel(int d)
 {
 	u32 old = sel;
-	if(d < 0 && sel == 0) return;
-	if(d > 0 && sel + 1 >= S_COUNT) return;
-	sel += d;
-	if(sel < top || sel >= top + ROWS){
-		if(sel < top) top = sel;
-		else top = sel - ROWS + 1;
+	int ln = line_of(sel);
+	do ln += d; while(ln >= 0 && ln < (int)N_LINES && (lines[ln] & HDR));
+	if(ln < 0 || ln >= (int)N_LINES) return;
+	sel = lines[ln];
+	u32 want = ln;                                  //show the group header above too
+	if(ln > 0 && (lines[ln - 1] & HDR)) want = ln - 1;
+	if(want < top || (u32)ln >= top + ROWS){
+		if(want < top) top = want;
+		else top = ln - ROWS + 1;
 		u32 r;
-		for(r = top; r < top + ROWS; r++) draw_row(r);
+		for(r = top; r < top + ROWS; r++) draw_line(r);
 		draw_scrollbar();
 	}
 	else{
@@ -492,8 +530,8 @@ u32 Setting_window(void)
 	lang_en = is_en();
 	edit = 0;
 	dirty = 0;
-	if(sel >= S_COUNT) sel = 0;
-	if(sel < top || sel >= top + ROWS) top = 0;
+	if(sel >= S_COUNT) sel = S_TIME;
+	if(line_of(sel) < top || line_of(sel) >= top + ROWS || top + ROWS > N_LINES) top = 0;
 	draw_all();
 	while(1){
 		VBlankIntrWait();
@@ -577,17 +615,24 @@ void Show_help_window(void)
 		UI_wrap(text[i], 10, y + 10, HELP_PANEL_X - 14, 1, 12, C_TEXT);
 	}
 
-	//manual QR code with a quiet zone, then the versions
+	//QR code of the project page with a quiet zone, then the versions
 	int qx = HELP_PANEL_X + (SCR_W - HELP_PANEL_X - 70) / 2;
 	UI_fill(qx - 3, HEADER_H + 5, 76, 76, RGB(31,31,31));
-	DrawPic((u16*)(is_en() ? gImage_English_manual : gImage_Chinese_manual), qx, HEADER_H + 8, 70, 70, 0, 0, 1);
-	const char *m = skip_spaces(gl_online_manual);
+	{
+		u32 x, y, px = 66 / QR_SIZE;
+		int ox = qx - 3 + (76 - QR_SIZE * px) / 2, oy = HEADER_H + 5 + (76 - QR_SIZE * px) / 2;
+		for(y = 0; y < QR_SIZE; y++)
+			for(x = 0; x < QR_SIZE; x++)
+				if(qr_bits[y * QR_STRIDE + x / 8] & (0x80 >> (x % 8)))
+					UI_fill(ox + x * px, oy + y * px, px, px, RGB(0,0,0));
+	}
+	const char *m = "Project page";
 	UI_text(m, HELP_PANEL_X + (SCR_W - HELP_PANEL_X - str_px(m)) / 2, HEADER_H + 84, SCR_W - HELP_PANEL_X, C_TEXT);
 
 	u16 fpga = Read_FPGA_ver();
 	sprintf(msg, "FW %d  Rev.%s", fpga & 0xFF, (((fpga & 0xF000) == 0xB000) || ((fpga & 0xF000) == 0xA000)) ? "B" : "A");
-	UI_text(msg, HELP_PANEL_X + 6, HEADER_H + 102, SCR_W - HELP_PANEL_X - 8, C_DIM);
-	UI_text("Kernel 1.06", HELP_PANEL_X + 6, HEADER_H + 115, SCR_W - HELP_PANEL_X - 8, C_DIM);
+	UI_text("Art Book " ARTBOOK_VERSION, HELP_PANEL_X + 6, HEADER_H + 102, SCR_W - HELP_PANEL_X - 8, C_ACCENT);
+	UI_text(msg, HELP_PANEL_X + 6, HEADER_H + 115, SCR_W - HELP_PANEL_X - 8, C_DIM);
 
 	UI_fill(0, FOOTER_Y, SCR_W, SCR_H - FOOTER_Y, C_HEADER);
 	UI_fill(0, FOOTER_Y, SCR_W, 1, C_LINE);
