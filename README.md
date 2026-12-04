@@ -8,7 +8,7 @@ A new look and new features for the EZ-Flash Omega Definitive Edition. Instead o
 
 It's based on the official EZ-Flash kernel (K1.06). Your games, saves and cart work the same way as before.
 
-<!-- Screenshots go here (see the to-do list) -->
+<!-- Screenshots go here -->
 
 ## Features
 
@@ -76,15 +76,3 @@ Download the official kernel from [EZ-Flash's website](https://www.ezflash.cn/do
 ## License
 
 Free to use, change and share, under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for credits: the original kernel is by EZ-Flash, and some ideas and code come from SimpleDE.
-
-## To do
-
-- [ ] Add photos of the kernel running on a real Game Boy Advance (the emulator screenshots don't do it justice)
-- [ ] Test on a Rev A cart
-- [ ] Test the save protection question with a game that can erase its whole save
-- [ ] Test remembered cheats with real `.cht` files
-- [ ] Test game descriptions (`desc=` lines) on the details page
-- [ ] Check the install steps on a cart coming from the official kernel
-- [ ] Move the official kernel's folders (`SAVER`, `RTS`, `PATCH`, `CHEAT`, `IMGS`) into `SYSTEM` automatically on first start, instead of by hand
-- [ ] Hardware test ROM: exact timing tests, a 32 MB version, and a guided test of in-game features
-- [ ] Maybe later: game patches (IPS/UPS) picked from the launch menu, with a separate save per patch
